@@ -3,7 +3,7 @@ import { Selection } from 'd3-selection'
 // Utils
 import { smartTransition } from '@/utils/d3'
 import { isArray, isNumber, isNumberWithinRange, isString } from '@/utils/data'
-import { getCSSVariableValueInPixels, getRectFitTranslation } from '@/utils/misc'
+import { getCSSVariableValueInPixels } from '@/utils/misc'
 import { labelBboxToBleed } from '@/utils/bleed'
 import { getWrappedText, getWrappedTextAabb, renderTextToSvgTextElement } from '@/utils/text'
 import { getCachedFontFamily } from '@/utils/text-measure'
@@ -41,7 +41,8 @@ export class Plotline<Datum> extends XYComponentCore<Datum, PlotlineConfigInterf
     this.setConfig(config)
     this.g.style('display', 'none').style('opacity', 0)
 
-    this.plotline = this.g
+    this._clipPathTarget = this.g.append('g')
+    this.plotline = this._clipPathTarget
       .append('line')
       .attr('class', s.plotline)
 
@@ -121,9 +122,7 @@ export class Plotline<Datum> extends XYComponentCore<Datum, PlotlineConfigInterf
     if (labelTextBlocks.length && this._isValueWithinDomain()) {
       const layout = this._getLabelLayout()
 
-      // Keep the label within the chart bounds: the bleed can hit its cap, and it can't help
-      // across the plotline's axis where the label doesn't follow the scale
-      const fit = getRectFitTranslation(this._getLabelBBox(layout, labelTextBlocks), { x: 0, y: 0, width: this._width, height: this._height })
+      const fit = this._fitPlotLabel(this._getLabelBBox(layout, labelTextBlocks), config.axis === AxisType.Y)
 
       renderTextToSvgTextElement(this.label.node(), labelTextBlocks, { x: 0, y: 0, textAlign: layout.textAlign, verticalAlign: layout.verticalAlign, fastMode: false }, 'hanging')
 

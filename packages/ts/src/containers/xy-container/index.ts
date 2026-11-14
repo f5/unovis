@@ -22,6 +22,7 @@ import { Spacing } from '@/types/spacing'
 import { AxisType } from '@/components/axis/types'
 import { ScaleDimension } from '@/types/scale-dimension'
 import { Direction } from '@/types/direction'
+import { Position } from '@/types/position'
 
 // Utils
 import { clamp, clean, flatten, isFunction } from '@/utils/data'
@@ -244,12 +245,21 @@ export class XYContainer<Datum> extends ContainerCore {
     // Get chart total margin after auto margin calculations
     const margin = this._getMargin()
 
+    // Only use explicitly reserved margin on sides without an axis.
+    const xAxisPosition = config.xAxis?.getPosition()
+    const yAxisPosition = config.yAxis?.getPosition()
+    const plotLabelMargin: Spacing = {
+      top: xAxisPosition === Position.Top ? 0 : Math.max(0, config.margin?.top ?? 0),
+      bottom: xAxisPosition === Position.Bottom ? 0 : Math.max(0, config.margin?.bottom ?? 0),
+      left: yAxisPosition === Position.Left ? 0 : Math.max(0, config.margin?.left ?? 0),
+      right: yAxisPosition === Position.Right ? 0 : Math.max(0, config.margin?.right ?? 0),
+    }
+
     // Render components
     for (const c of this.components) {
       c.g.attr('transform', `translate(${margin.left},${margin.top})`)
-        .style('clip-path', c.clippable ? `url(#${this._clipPathId})` : null)
-        .style('-webkit-clip-path', c.clippable ? `url(#${this._clipPathId})` : null)
-
+      c.setPlotLabelMargin(plotLabelMargin)
+      c.setClipPath(c.clippable ? `url(#${this._clipPathId})` : null)
       c.render(customDuration)
     }
 

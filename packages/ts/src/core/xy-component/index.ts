@@ -7,10 +7,13 @@ import { SeriesDataModel } from '@/data-models/series'
 
 // Utils
 import { filterDataByRange, getExtent, isArray } from '@/utils/data'
+import { getRectFitTranslation } from '@/utils/misc'
 
 // Types
 import { NumericAccessor } from '@/types/accessor'
+import type { Rect } from '@/types/misc'
 import { ContinuousScale } from '@/types/scale'
+import type { Spacing } from '@/types/spacing'
 import { ScaleDimension } from '@/types/scale-dimension'
 
 // Config
@@ -34,6 +37,10 @@ export class XYComponentCore<
 
   protected _defaultConfig: ConfigInterface = XYComponentDefaultConfig as ConfigInterface
 
+  protected _clipPathTarget = this.g
+
+  private _plotClipPath: string | null = null
+  private _plotLabelMargin: Spacing = {}
   private _xScale: ContinuousScale = scaleLinear()
   private _yScale: ContinuousScale = scaleLinear()
 
@@ -43,6 +50,36 @@ export class XYComponentCore<
 
   get yScale (): ContinuousScale {
     return this.config.yScale || this._yScale
+  }
+
+  /** @internal Sets the configured margins available to plot labels. */
+  setPlotLabelMargin (margin: Spacing): void {
+    this._plotLabelMargin = margin
+  }
+
+  protected _fitPlotLabel (labelBounds: Rect, isYAxis: boolean): { dx: number; dy: number } {
+    const { top = 0, bottom = 0, left = 0, right = 0 } = this._plotLabelMargin
+    const plotBounds = { x: 0, y: 0, width: this._width, height: this._height }
+
+    // Along the scale axis, the component's bleed keeps the label clear of its geometry.
+    const marginBounds = isYAxis
+      ? { ...plotBounds, x: -left, width: this._width + left + right }
+      : { ...plotBounds, y: -top, height: this._height + top + bottom }
+    const hasMargin = isYAxis ? left + right > 0 : top + bottom > 0
+    const fitsMarginBounds = labelBounds.width <= marginBounds.width && labelBounds.height <= marginBounds.height
+    const useMargin = hasMargin && fitsMarginBounds
+
+    const labelClipPath = useMargin ? null : this._plotClipPath
+    this.g.style('clip-path', labelClipPath).style('-webkit-clip-path', labelClipPath)
+    return getRectFitTranslation(labelBounds, useMargin ? marginBounds : plotBounds)
+  }
+
+  setClipPath (clipPath: string | null): void {
+    if (this._clipPathTarget !== this.g && clipPath !== this._plotClipPath) {
+      this.g.style('clip-path', null).style('-webkit-clip-path', null)
+    }
+    this._plotClipPath = clipPath
+    this._clipPathTarget.style('clip-path', clipPath).style('-webkit-clip-path', clipPath)
   }
 
   setConfig (config: ConfigInterface): void {
