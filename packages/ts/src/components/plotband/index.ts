@@ -3,7 +3,7 @@ import { Selection } from 'd3-selection'
 // Utils
 import { smartTransition } from '@/utils/d3'
 import { clamp, isArray, isNumber, isString } from '@/utils/data'
-import { getCSSVariableValueInPixels, getRectFitTranslation } from '@/utils/misc'
+import { getCSSVariableValueInPixels } from '@/utils/misc'
 import { labelBboxToBleed } from '@/utils/bleed'
 import { getWrappedText, getWrappedTextAabb, renderTextToSvgTextElement } from '@/utils/text'
 import { getCachedFontFamily } from '@/utils/text-measure'
@@ -42,7 +42,8 @@ export class Plotband<Datum> extends XYComponentCore<Datum, PlotbandConfigInterf
     this.setConfig(config)
     this.g.style('display', 'none').style('opacity', 0)
 
-    this.plotband = this.g.append('rect')
+    this._clipPathTarget = this.g.append('g')
+    this.plotband = this._clipPathTarget.append('rect')
       .attr('class', s.plotband)
 
     // The label is rendered into a group, so that its position can be transitioned
@@ -120,9 +121,7 @@ export class Plotband<Datum> extends XYComponentCore<Datum, PlotbandConfigInterf
     if (labelTextBlocks.length && labelBandRect) {
       const layout = this._getLabelLayout(labelBandRect)
 
-      // Keep the label within the chart bounds: the bleed can hit its cap, and it can't help
-      // across the plotband's axis where the label doesn't follow the scale
-      const fit = getRectFitTranslation(this._getLabelBBox(layout, labelTextBlocks), { x: 0, y: 0, width: this._width, height: this._height })
+      const fit = this._fitPlotLabel(this._getLabelBBox(layout, labelTextBlocks), config.axis === AxisType.Y)
 
       renderTextToSvgTextElement(this.label.node(), labelTextBlocks, { x: 0, y: 0, textAlign: layout.textAlign, verticalAlign: layout.verticalAlign, fastMode: false }, 'hanging')
 
