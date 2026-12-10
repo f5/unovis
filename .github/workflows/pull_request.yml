@@ -38,7 +38,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: ~/.cache/unovis-ssr
-        key: unovis-ssr-fonts-${{ hashFiles('packages/ssr/src/env/fonts.ts') }}
+        key: unovis-ssr-fonts-${{ hashFiles('packages/ssr/src/env/fonts.ts', 'packages/ssr/src/env/woff.ts', 'packages/ssr/src/env/constants.ts') }}
         restore-keys: |
           unovis-ssr-fonts-
     - name: Install dependencies
