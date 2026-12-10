@@ -1,5 +1,6 @@
 | Name                | License period | License type | Installed version | Author                                              |
 | :------------------ | :------------- | :----------- | :---------------- | :-------------------------------------------------- |
+| @fontsource/inter   | perpetual      | OFL-1.1      | 5.3.1             | Google Inc.                                         |
 | @napi-rs/canvas     | perpetual      | MIT          | 0.1.100           | n/a                                                 |
 | @resvg/resvg-js     | perpetual      | MPL-2.0      | 2.6.2             | n/a                                                 |
 | fflate              | perpetual      | MIT          | 0.8.3             | Arjun Barrett <arjunbarrett@gmail.com>              |
