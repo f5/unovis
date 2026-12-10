@@ -1,9 +1,9 @@
 /** PNG rasterization of renderToSvg output — the SSR pipeline end to end,
  * with no chart spec involved. */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { renderToSvg } from '../src/headless.js'
-import { svgToPng, themeBackground } from '../src/rasterize.js'
+import { canRenderText, svgToPng, themeBackground } from '../src/rasterize.js'
 
 const renderLine = async (): Promise<string> => {
   const { svg } = await renderToSvg({ width: 400, height: 300, theme: 'dark' }, (ctx) => {
@@ -27,6 +27,27 @@ describe('svgToPng', () => {
     // PNG magic + IHDR width 800 (400 × 2)
     expect(png.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]))
     expect(png.readUInt32BE(16)).toBe(800)
+  })
+
+  it('draws text even without a provisioned fonts dir', async () => {
+    // Text only, so a PNG identical to an empty one means the glyphs were dropped
+    const textOnly = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="40">' +
+      '<text x="4" y="28" font-size="20" font-family="Inter, Arial, sans-serif">Revenue</text></svg>'
+    const empty = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="40"></svg>'
+    const options = { background: '#ffffff' }
+    // Simulate a failed Inter download: system fonts must still draw the text
+    const fonts = await import('../src/env/fonts.js')
+    const ensureFontsDir = vi.spyOn(fonts, 'ensureFontsDir').mockResolvedValue(undefined)
+    try {
+      expect((await svgToPng(textOnly, options)).equals(await svgToPng(empty, options))).toBe(false)
+      expect(ensureFontsDir).toHaveBeenCalled()
+    } finally {
+      ensureFontsDir.mockRestore()
+    }
+  })
+
+  it('canRenderText detects a font setup that draws no glyphs', async () => {
+    expect(await canRenderText({ fontDirs: [], loadSystemFonts: false })).toBe(false)
   })
 
   it('themeBackground returns literal colors, not variables', () => {

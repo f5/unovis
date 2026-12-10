@@ -13,7 +13,8 @@
  *
  * The download is best-effort: offline environments (or
  * `UNOVIS_SSR_NO_DOWNLOAD=1` (or `UNOVIS_MCP_NO_DOWNLOAD=1`)) fall back to system fonts with a one-line
- * stderr note — rendering never fails because of fonts.
+ * stderr note — rendering never fails because of fonts. PNG text then needs a
+ * system font; rasterize.ts warns when none is found.
  */
 import { createHash } from 'node:crypto'
 import { mkdirSync, readdirSync, writeFileSync, renameSync, rmSync } from 'node:fs'
@@ -103,7 +104,7 @@ async function resolveFontsDir (): Promise<string | undefined> {
     console.error(`unovis-ssr: downloaded Inter ${INTER_VERSION} (SIL OFL 1.1) to ${cache}`)
     return cache
   } catch (e) {
-    console.error(`unovis-ssr: Inter download skipped (${e instanceof Error ? e.message : e}) — using system fonts for text measurement`)
+    console.error(`unovis-ssr: Inter download skipped (${e instanceof Error ? e.message : e}) — falling back to system fonts; set UNOVIS_SSR_FONTS_DIR to use your own copy of Inter`)
     return undefined
   }
 }
