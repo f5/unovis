@@ -34,6 +34,19 @@ used for measuring must match the font used for drawing.
   few pixels different from the SVG. Nothing to fix — just don't expect them to
   be pixel-identical.
 
+## PNG output has no text
+
+The Inter download failed (offline, blocked, or `UNOVIS_MCP_NO_DOWNLOAD=1`)
+and the machine has no system fonts. This is common in slim container images
+such as `node:22-slim`. The server logs `no usable font found — PNG output will
+have no text`. Fix it in one of these ways:
+
+- Install a font package: `apt-get install fonts-dejavu-core`.
+- Point `UNOVIS_MCP_FONTS_DIR` at a directory containing Inter.
+- Behind a TLS-intercepting proxy, the download fails with
+  `SELF_SIGNED_CERT_IN_CHAIN`. Set `NODE_EXTRA_CA_CERTS` to your proxy's CA
+  certificate so the download can succeed.
+
 ## The client rejects the whole tool list
 
 If a client refuses to start with something like `input_schema: JSON schema is
