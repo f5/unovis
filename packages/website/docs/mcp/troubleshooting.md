@@ -15,7 +15,7 @@ Inter once (~34MB into `~/.cache/unovis-ssr/fonts/`). Later renders are
 milliseconds. To avoid the download entirely:
 
 ```bash
-UNOVIS_MCP_NO_DOWNLOAD=1 unovis-mcp          # system fonts instead
+UNOVIS_MCP_NO_DOWNLOAD=1 unovis-mcp          # bundled Latin-only Inter instead
 UNOVIS_MCP_FONTS_DIR=/path/to/fonts unovis-mcp   # your own fonts
 ```
 
@@ -34,15 +34,19 @@ used for measuring must match the font used for drawing.
   few pixels different from the SVG. Nothing to fix — just don't expect them to
   be pixel-identical.
 
-## PNG output has no text
+## PNG output has no text, or some characters are missing
 
-The Inter download failed (offline, blocked, or `UNOVIS_MCP_NO_DOWNLOAD=1`)
-and the machine has no system fonts. This is common in slim container images
-such as `node:22-slim`. The server logs `no usable font found — PNG output will
-have no text`. Fix it in one of these ways:
+When the Inter download fails (offline, blocked, or `UNOVIS_MCP_NO_DOWNLOAD=1`),
+the server uses a Latin-only Inter that ships with it. English and Western
+European text renders normally. A label containing other characters, such as
+Polish `ł`, Cyrillic, Greek or CJK, renders entirely in a system font in PNG
+output. Slim container images such as `node:22-slim` have none, so those
+characters show as boxes. If no font is
+available at all, the server logs `no usable font found — PNG output will have
+no text`. Fix it in one of these ways:
 
 - Install a font package: `apt-get install fonts-dejavu-core`.
-- Point `UNOVIS_MCP_FONTS_DIR` at a directory containing Inter.
+- Point `UNOVIS_MCP_FONTS_DIR` at a directory containing the full Inter.
 - Behind a TLS-intercepting proxy, the download fails with
   `SELF_SIGNED_CERT_IN_CHAIN`. Set `NODE_EXTRA_CA_CERTS` to your proxy's CA
   certificate so the download can succeed.

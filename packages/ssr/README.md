@@ -64,17 +64,23 @@ the canvas. Configuration:
 | Variable | Meaning |
 |---|---|
 | `UNOVIS_SSR_FONTS_DIR` | Use your own directory of font files |
-| `UNOVIS_SSR_NO_DOWNLOAD` | Set to `1` to skip the download and use system fonts |
+| `UNOVIS_SSR_NO_DOWNLOAD` | Set to `1` to skip the download and use the bundled Latin-only Inter |
 
 (The pre-extraction `UNOVIS_MCP_*` names still work.)
 
-Without Inter (download blocked, offline, or disabled), text falls back to
-system fonts, and PNG text needs at least one font installed. Slim container
-images such as `node:22-slim` ship none, so `svgToPng` warns that PNG output
-will have no text. Install a font package (`apt-get install fonts-dejavu-core`)
-or point `UNOVIS_SSR_FONTS_DIR` at a directory with Inter. Behind a
-TLS-intercepting proxy, the download fails with `SELF_SIGNED_CERT_IN_CHAIN`;
-set `NODE_EXTRA_CA_CERTS` to your proxy's CA certificate.
+When the download fails (offline, blocked, or disabled), the Latin subset of
+Inter from the `@fontsource/inter` dependency is used instead, so English and
+Western European text still renders in Inter with no network access. In PNG
+output, a label containing characters outside it, such as Polish `ł`, Cyrillic,
+Greek or CJK, renders entirely in a system font. Slim container images such as
+`node:22-slim` ship no system fonts, so those characters show as boxes: install
+a font package (`apt-get install fonts-dejavu-core`) or, for Inter everywhere,
+point `UNOVIS_SSR_FONTS_DIR` at a directory with the full Inter. Behind a TLS-intercepting proxy, the download
+fails with `SELF_SIGNED_CERT_IN_CHAIN`; set `NODE_EXTRA_CA_CERTS` to your
+proxy's CA certificate.
+
+If no font can be found at all, `svgToPng` warns that PNG output will have no
+text.
 
 ## Building blocks
 

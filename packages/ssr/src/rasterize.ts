@@ -26,9 +26,10 @@ export interface RasterizeOptions {
 type FontOptions = NonNullable<ResvgRenderOptions['font']>
 
 const fontOptions = (fontsDir: string | undefined): FontOptions => ({
-  // Without Inter, resvg's own system-font lookup can come up empty (slim
-  // containers ship no fontconfig), so the usual locations are passed directly
-  fontDirs: fontsDir ? [fontsDir] : SYSTEM_FONT_DIRS.filter(dir => existsSync(dir)),
+  // resvg's own system-font lookup can come up empty (slim containers ship no
+  // fontconfig), so the usual locations are passed directly. They follow Inter
+  // so they only supply glyphs it lacks (e.g. non-Latin with the fontsource subset)
+  fontDirs: [...(fontsDir ? [fontsDir] : []), ...SYSTEM_FONT_DIRS.filter(dir => existsSync(dir))],
   defaultFontFamily: 'Inter',
   loadSystemFonts: true,
 })
