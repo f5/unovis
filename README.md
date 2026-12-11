@@ -90,4 +90,4 @@ read [CONTRIBUTING](CONTRIBUTING.md).
 [<img alt="Josh Larsen" src="https://avatars.githubusercontent.com/u/2565382" width="40"/>](https://github.com/joshlarsen)
 
 ## License
-_Unovis_ is licensed under Apache-2.0
+_Unovis_ is licensed under Apache-2.0 
