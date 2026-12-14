@@ -12,6 +12,6 @@
 | tslib                        | perpetual      | 0BSD         | 2.8.1             | Microsoft Corp.                           |
 | tsx                          | perpetual      | MIT          | 4.21.0            | Hiroki Osame hiroki.osame@gmail.com       |
 | typescript                   | perpetual      | Apache-2.0   | 5.6.3             | Microsoft Corp.                           |
-| vite                         | perpetual      | MIT          | 7.3.7             | Evan You                                  |
+| vite                         | perpetual      | MIT          | 7.3.8             | Evan You                                  |
 | svelte                       | perpetual      | MIT          | 5.56.10           | n/a                                       |
 
