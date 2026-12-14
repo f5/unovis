@@ -9,7 +9,7 @@
 | tsx                  | perpetual      | MIT          | 4.21.0            | Hiroki Osame hiroki.osame@gmail.com                               |
 | tslib                | perpetual      | 0BSD         | 2.8.1             | Microsoft Corp.                                                   |
 | typescript           | perpetual      | Apache-2.0   | 5.6.3             | Microsoft Corp.                                                   |
-| vite                 | perpetual      | MIT          | 7.3.7             | Evan You                                                          |
+| vite                 | perpetual      | MIT          | 7.3.8             | Evan You                                                          |
 | vite-plugin-dts      | perpetual      | MIT          | 3.9.1             | qmhc                                                              |
 | vue                  | perpetual      | MIT          | 3.5.43            | Evan You                                                          |
 | vue-tsc              | perpetual      | MIT          | 2.2.12            | n/a                                                               |
