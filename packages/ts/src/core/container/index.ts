@@ -32,11 +32,18 @@ export class ContainerCore {
   protected _svgDefs: Selection<SVGDefsElement, unknown, null, undefined>
   protected _svgDefsExternal: Selection<SVGDefsElement, unknown, null, undefined>
   private _containerSize: { width: number; height: number }
+  private _batchedContainerSize: { width: number; height: number } | null = null
+  private _frameContainerSize: { width: number; height: number } | null = null
+  private _fitSvgToContainer = false
   private _renderPromise: Promise<void> | null = null
   private _renderPromiseResolve: (() => void) | null = null
 
   // eslint-disable-next-line @typescript-eslint/naming-convention
   static DEFAULT_CONTAINER_HEIGHT = 300
+
+  // Containers waiting for a render frame, measured together before any of them renders
+  private static _scheduledContainers = new Set<ContainerCore>()
+  private static _measuredFrameTime: number | undefined
 
   constructor (element: HTMLElement) {
     this._renderAnimationFrameId = null
@@ -103,22 +110,29 @@ export class ContainerCore {
   // Warning: Some Containers (i.e. Single Container) may override this method, so if you introduce any changes here,
   // make sure to check that other containers didn't break after them.
   public render (duration = this.config.duration): Promise<void> {
-    const width = this.config.width || this.containerWidth
-    const height = this.config.height || this.containerHeight
+    this._setSvgSize()
+    return this._scheduleRender(duration, true)
+  }
 
-    // We set SVG size in `render()` instead of `_render()`, because the size values in pixels will become
-    // available only in the next animation when being accessed via `element.clientWidth` and `element.clientHeight`,
-    // and we rely on those values when setting width and size of the components.
-    this.svg
-      .attr('width', width)
-      .attr('height', height)
-
-    return this._scheduleRender(duration)
+  /** Sets the configured SVG size and, when provided, falls back to the measured container size.
+   * We set the configured size in `render()` instead of `_render()`, because the size values in pixels will become
+   * available only in the next animation when being accessed via `element.clientWidth` and `element.clientHeight`,
+   * and we rely on those values when setting width and size of the components. The measured size is set in the
+   * render frame (see `_scheduleRender`) to avoid reading the layout right after other charts have updated the DOM */
+  protected _setSvgSize (measuredSize?: { width: number; height: number }): void {
+    const { width, height } = this.config
+    // Setting an attribute invalidates the layout even when its value doesn't change, so we skip unchanged values
+    const setAttr = (name: string, value: number | string): void => {
+      if (this.svg.attr(name) !== String(value)) this.svg.attr(name, value)
+    }
+    if (width || measuredSize) setAttr('width', width || measuredSize.width)
+    if (height || measuredSize) setAttr('height', height || measuredSize.height)
   }
 
   /** Sets up the resize observer and schedules `_preRender` + `_render` in the next animation frame.
+   * When `fitSvgToContainer` is `true`, the SVG gets the measured container size in that frame.
    * Returns a promise that resolves once the scheduled render has completed */
-  protected _scheduleRender (duration?: number): Promise<void> {
+  protected _scheduleRender (duration?: number, fitSvgToContainer = false): Promise<void> {
     // Set up Resize Observer. We do it here (and not in the constructor) to capture container size change
     // if it happened in the next animation frame after the initial `render` was called.
     if (!this._resizeObserver) this._setUpResizeObserver()
@@ -130,9 +144,23 @@ export class ContainerCore {
       this._renderPromise = new Promise(resolve => { this._renderPromiseResolve = resolve })
     }
 
-    this._renderAnimationFrameId = requestAnimationFrame(() => {
-      this._preRender()
-      this._render(duration)
+    this._fitSvgToContainer = fitSvgToContainer
+    ContainerCore._scheduledContainers.add(this)
+    this._renderAnimationFrameId = requestAnimationFrame(time => {
+      // The size getters are accessed many times during rendering, and reading the DOM after it has been updated
+      // forces a synchronous layout. So the first container rendering in a frame measures all the scheduled ones
+      // before any of them updates the DOM, and each container then uses its measurement for the whole frame
+      if (time !== ContainerCore._measuredFrameTime) ContainerCore._measureScheduledContainers(time)
+      const batchedContainerSize = this._batchedContainerSize
+      this._batchedContainerSize = null
+      this._frameContainerSize = batchedContainerSize ?? this._measureContainerSize()
+      if (!batchedContainerSize && this._fitSvgToContainer) this._setSvgSize(this._frameContainerSize)
+      try {
+        this._preRender()
+        this._render(duration)
+      } finally {
+        this._frameContainerSize = null
+      }
       this._resolveRenderPromise()
     })
 
@@ -146,17 +174,39 @@ export class ContainerCore {
   }
 
   get containerWidth (): number {
-    // Falling back to the configured value when `clientWidth` is 0 (e.g. detached
-    // containers or non-layouting environments like jsdom / SSR)
-    return this.config.width
-      ? (this.element.clientWidth || getPixelValue(this.config.width) || 0)
-      : (this._container.clientWidth || this._container.getBoundingClientRect().width)
+    return (this._frameContainerSize ?? this._measureContainerSize()).width
   }
 
   get containerHeight (): number {
-    return this.config.height
-      ? (this.element.clientHeight || getPixelValue(this.config.height) || 0)
+    return (this._frameContainerSize ?? this._measureContainerSize()).height
+  }
+
+  private static _measureScheduledContainers (time: number): void {
+    ContainerCore._measuredFrameTime = time
+    const containers = Array.from(ContainerCore._scheduledContainers)
+    ContainerCore._scheduledContainers.clear()
+
+    for (const container of containers) {
+      container._batchedContainerSize = container._measureContainerSize()
+    }
+
+    // Updating the SVG sizes only after all the measurements, so that reads and writes don't interleave
+    for (const container of containers) {
+      if (container._fitSvgToContainer) container._setSvgSize(container._batchedContainerSize)
+    }
+  }
+
+  private _measureContainerSize (): { width: number; height: number } {
+    const { config } = this
+    // Falling back to the configured value when `clientWidth` is 0 (e.g. detached
+    // containers or non-layouting environments like jsdom / SSR)
+    const width = config.width
+      ? (this.element.clientWidth || getPixelValue(config.width) || 0)
+      : (this._container.clientWidth || this._container.getBoundingClientRect().width)
+    const height = config.height
+      ? (this.element.clientHeight || getPixelValue(config.height) || 0)
       : (this._container.clientHeight || this._container.getBoundingClientRect().height || ContainerCore.DEFAULT_CONTAINER_HEIGHT)
+    return { width, height }
   }
 
   get width (): number {
@@ -241,6 +291,7 @@ export class ContainerCore {
     cancelAnimationFrame(this._renderAnimationFrameId)
     cancelAnimationFrame(this._resizeObserverAnimationFrameId)
     this._resizeObserver?.disconnect()
+    ContainerCore._scheduledContainers.delete(this)
     this.svg.remove()
 
     // Resolve the pending render promise (if any) so awaiting callers don't hang forever
