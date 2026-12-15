@@ -218,3 +218,46 @@ describe('Container styles (jsdom)', () => {
     })
   })
 })
+
+describe('XYContainer web fonts (jsdom)', () => {
+  // Stubs `document.fonts` and returns a function that fires `loadingdone` with the given faces
+  function stubFontSet (): (fontfaces: FontFace[]) => void {
+    const listeners: ((event: FontFaceSetLoadEvent) => void)[] = []
+    Object.defineProperty(document, 'fonts', {
+      configurable: true,
+      value: { addEventListener: (_: string, l: (event: FontFaceSetLoadEvent) => void) => listeners.push(l), removeEventListener: vi.fn(), forEach: vi.fn() },
+    })
+    return fontfaces => listeners.forEach(l => l({ fontfaces } as unknown as FontFaceSetLoadEvent))
+  }
+
+  const renderLineWithFontSet = async (): Promise<{ container: XYContainer<Datum>; loadFonts: (fontfaces: FontFace[]) => void }> => {
+    const loadFonts = stubFontSet()
+    const el = document.createElement('div')
+    document.body.appendChild(el)
+    const container = new XYContainer(el, { components: [new Line<Datum>({ x: d => d.x, y: d => d.y })] }, data)
+    await container.render(0)
+    return { container, loadFonts }
+  }
+
+  afterEach(() => { delete (document as { fonts?: unknown }).fonts })
+
+  it('skips re-rendering when the loaded font faces aren\'t used by the chart', async () => {
+    const { container, loadFonts } = await renderLineWithFontSet()
+    const render = vi.spyOn(container, 'render')
+
+    loadFonts([{ family: 'Some Unused Font', weight: '400', style: 'normal' } as FontFace])
+
+    expect(render).not.toHaveBeenCalled()
+    container.destroy()
+  })
+
+  it('re-renders when the browser doesn\'t report which font faces were loaded', async () => {
+    const { container, loadFonts } = await renderLineWithFontSet()
+    const render = vi.spyOn(container, 'render')
+
+    loadFonts([])
+
+    expect(render).toHaveBeenCalledTimes(1)
+    container.destroy()
+  })
+})

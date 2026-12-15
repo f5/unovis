@@ -27,6 +27,7 @@ import { Position } from '@/types/position'
 // Utils
 import { clamp, clean, flatten, isFunction } from '@/utils/data'
 import { guid } from '@/utils/misc'
+import { isFontFaceUsedBy } from '@/utils/text-measure'
 
 // Config
 import { XYContainerDefaultConfig, XYContainerConfigInterface } from './config'
@@ -47,8 +48,13 @@ export class XYContainer<Datum> extends ContainerCore {
   private _componentsBleed: Spacing = { top: 0, bottom: 0, left: 0, right: 0 }
   private _firstRender = true
   private _defaultTooltip: Tooltip | undefined
-  // Tick labels change size when a web font loads, so we re-render to recalculate the margins
-  private _onFontsLoaded = (): void => { if (!this._firstRender) this.render() }
+  // Tick labels change size when a web font loads, so we re-render to recalculate the margins.
+  // Font faces that the chart's text doesn't use (e.g. a bolder weight loaded for a tooltip) can't change them
+  private _onFontsLoaded = (event?: Event): void => {
+    if (this._firstRender) return
+    const fontfaces = (event as FontFaceSetLoadEvent | undefined)?.fontfaces
+    if (!fontfaces?.length || isFontFaceUsedBy(this.element, fontfaces)) this.render()
+  }
 
   constructor (element: HTMLElement, config?: XYContainerConfigInterface<Datum>, data?: Datum[]) {
     super(element)
