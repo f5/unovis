@@ -134,8 +134,9 @@ export class SingleContainer<Data> extends ContainerCore {
   public render (duration = this.config.duration): Promise<void> {
     const { config, component } = this
     const sizing = this._getEffectiveSizing()
+    const isExtendedSize = (sizing === Sizing.Extend || sizing === Sizing.FitWidth) && isExtendedSizeComponent(component)
 
-    if ((sizing === Sizing.Extend || sizing === Sizing.FitWidth) && isExtendedSizeComponent(component)) {
+    if (isExtendedSize) {
       const fitToWidth = sizing === Sizing.FitWidth
 
       const componentWidth = component.getWidth() + config.margin.left + config.margin.right
@@ -154,11 +155,11 @@ export class SingleContainer<Data> extends ContainerCore {
         .attr('viewBox', `${0} ${0} ${componentWidth} ${fitToWidth ? scaledHeight : componentHeight}`)
         .attr('preserveAspectRatio', 'xMinYMin')
     } else {
-      this._updateSvgSize()
+      this._setSvgSize()
     }
 
     // Schedule the actual rendering in the next frame (shared with ContainerCore.render)
-    return this._scheduleRender(duration)
+    return this._scheduleRender(duration, !isExtendedSize)
   }
 
   protected _onResize (): void {

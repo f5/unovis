@@ -6,6 +6,9 @@ import { ContainerCore } from '@/core/container'
 // Config
 import { ContainerConfigInterface } from '@/core/container/config'
 
+// Render Scheduler
+import { resetContainerRenderScheduler } from '@/core/container/render-scheduler'
+
 class TestContainer extends ContainerCore {
   public triggerResize (): void {
     this._onResize()
@@ -38,6 +41,8 @@ describe('ContainerCore resize (jsdom)', () => {
   })
 
   afterEach(() => {
+    // Fake timers drop the scheduler's pending frame, which would otherwise block the next tests
+    resetContainerRenderScheduler()
     vi.useRealTimers()
     document.body.innerHTML = ''
   })
@@ -93,10 +98,11 @@ describe('ContainerCore resize (jsdom)', () => {
       expect(render).not.toHaveBeenCalled()
     })
 
-    it('still resizes the SVG element so the chart keeps fitting its parent', () => {
+    it('still resizes the SVG element in the next frame so the chart keeps fitting its parent', () => {
       const { container } = createContainer({ redrawOnResize: false, width: 640 })
 
       container.triggerResize()
+      vi.advanceTimersToNextFrame()
 
       expect(container.svg.attr('width')).toBe('640')
     })
@@ -118,10 +124,11 @@ describe('ContainerCore resize (jsdom)', () => {
     expect(render).not.toHaveBeenCalled()
   })
 
-  it('resizes the SVG element while the redraw is still debounced', () => {
+  it('resizes the SVG element in the next frame while the redraw is still debounced', () => {
     const { container } = createResizedContainer({ width: 640 })
 
     container.triggerResize()
+    vi.advanceTimersToNextFrame()
 
     expect(container.svg.attr('width')).toBe('640')
   })

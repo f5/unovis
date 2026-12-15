@@ -17,7 +17,7 @@ import { getPixelValue } from '@/utils/misc'
 import { ContainerDefaultConfig, ContainerConfigInterface } from './config'
 
 // Render Scheduler
-import { cancelContainerRender, scheduleContainerRender } from './render-scheduler'
+import { cancelContainerRender, scheduleContainerRender, ContainerRenderTask } from './render-scheduler'
 
 // Styles
 import * as s from './style'
@@ -41,13 +41,33 @@ export class ContainerCore {
   private _renderPromise: Promise<void> | null = null
   private _renderPromiseResolve: (() => void) | null = null
   protected _pendingRenderDuration: number | undefined
+  private _isRenderRequested = false
+  private _fitSvgToContainer = false
+  private _measuredContainerSize: { width: number; height: number } | null = null
+  private _frameContainerSize: { width: number; height: number } | null = null
 
-  // An arrow function so the task identity stays stable, which is what lets the scheduler de-duplicate
-  protected _renderTask = (): void => {
-    this._preRender()
-    this._render(this._pendingRenderDuration)
+  // Created once so the task identity stays stable, which is what lets the scheduler de-duplicate.
+  // The size getters are accessed many times during rendering, and reading the DOM after it has been updated
+  // forces a synchronous layout. So the container is measured together with the other scheduled ones, before
+  // any of them updates the DOM, and the measurement is then used for the whole render
+  protected _renderTask: ContainerRenderTask = Object.assign((): void => {
+    const measuredContainerSize = this._measuredContainerSize ?? this._measureContainerSize()
+    this._measuredContainerSize = null
+    if (!this._isRenderRequested) return
+
+    this._isRenderRequested = false
+    this._frameContainerSize = measuredContainerSize
+    try {
+      this._preRender()
+      this._render(this._pendingRenderDuration)
+    } finally {
+      this._frameContainerSize = null
+    }
     this._resolveRenderPromise()
-  }
+  }, {
+    measure: (): void => { this._measuredContainerSize = this._measureContainerSize() },
+    resize: (): void => { if (this._fitSvgToContainer) this._setSvgSize(this._measuredContainerSize) },
+  })
 
   // eslint-disable-next-line @typescript-eslint/naming-convention
   static DEFAULT_CONTAINER_HEIGHT = 300
@@ -116,17 +136,29 @@ export class ContainerCore {
   // Warning: Some Containers (i.e. Single Container) may override this method, so if you introduce any changes here,
   // make sure to check that other containers didn't break after them.
   public render (duration = this.config.duration): Promise<void> {
-    // We set SVG size in `render()` instead of `_render()`, because the size values in pixels will become
-    // available only in the next animation when being accessed via `element.clientWidth` and `element.clientHeight`,
-    // and we rely on those values when setting width and size of the components.
-    this._updateSvgSize()
+    this._setSvgSize()
+    return this._scheduleRender(duration, true)
+  }
 
-    return this._scheduleRender(duration)
+  /** Sets the configured SVG size and, when provided, falls back to the measured container size.
+   * We set the configured size in `render()` instead of `_render()`, because the size values in pixels will become
+   * available only in the next animation when being accessed via `element.clientWidth` and `element.clientHeight`,
+   * and we rely on those values when setting width and size of the components. The measured size is set in the
+   * render frame (see `_scheduleRender`) to avoid reading the layout right after other charts have updated the DOM */
+  protected _setSvgSize (measuredSize?: { width: number; height: number }): void {
+    const { width, height } = this.config
+    // Setting an attribute invalidates the layout even when its value doesn't change, so we skip unchanged values
+    const setAttr = (name: string, value: number | string): void => {
+      if (this.svg.attr(name) !== String(value)) this.svg.attr(name, value)
+    }
+    if (width || measuredSize) setAttr('width', width || measuredSize.width)
+    if (height || measuredSize) setAttr('height', height || measuredSize.height)
   }
 
   /** Sets up the resize observer and schedules `_preRender` + `_render` in one of the next animation frames.
+   * When `fitSvgToContainer` is `true`, the SVG gets the measured container size in that frame.
    * Returns a promise that resolves once the scheduled render has completed */
-  protected _scheduleRender (duration?: number): Promise<void> {
+  protected _scheduleRender (duration?: number, fitSvgToContainer = false): Promise<void> {
     // Set up Resize Observer. We do it here (and not in the constructor) to capture container size change
     // if it happened in the next animation frame after the initial `render` was called.
     if (!this._resizeObserver) this._setUpResizeObserver()
@@ -138,6 +170,8 @@ export class ContainerCore {
     }
 
     this._pendingRenderDuration = duration
+    this._isRenderRequested = true
+    this._fitSvgToContainer = fitSvgToContainer
     scheduleContainerRender(this._renderTask)
 
     return this._renderPromise
@@ -150,17 +184,24 @@ export class ContainerCore {
   }
 
   get containerWidth (): number {
-    // Falling back to the configured value when `clientWidth` is 0 (e.g. detached
-    // containers or non-layouting environments like jsdom / SSR)
-    return this.config.width
-      ? (this.element.clientWidth || getPixelValue(this.config.width) || 0)
-      : (this._container.clientWidth || this._container.getBoundingClientRect().width)
+    return (this._frameContainerSize ?? this._measureContainerSize()).width
   }
 
   get containerHeight (): number {
-    return this.config.height
-      ? (this.element.clientHeight || getPixelValue(this.config.height) || 0)
+    return (this._frameContainerSize ?? this._measureContainerSize()).height
+  }
+
+  private _measureContainerSize (): { width: number; height: number } {
+    const { config } = this
+    // Falling back to the configured value when `clientWidth` is 0 (e.g. detached
+    // containers or non-layouting environments like jsdom / SSR)
+    const width = config.width
+      ? (this.element.clientWidth || getPixelValue(config.width) || 0)
+      : (this._container.clientWidth || this._container.getBoundingClientRect().width)
+    const height = config.height
+      ? (this.element.clientHeight || getPixelValue(config.height) || 0)
       : (this._container.clientHeight || this._container.getBoundingClientRect().height || ContainerCore.DEFAULT_CONTAINER_HEIGHT)
+    return { width, height }
   }
 
   get width (): number {
@@ -209,11 +250,11 @@ export class ContainerCore {
     return this.config.sizing
   }
 
-  /** Kept out of `render()` so it can also be applied when redraws are suppressed */
-  protected _updateSvgSize (): void {
-    this.svg
-      .attr('width', this.config.width || this.containerWidth)
-      .attr('height', this.config.height || this.containerHeight)
+  /** Fits the SVG to the container in the next scheduled frame without redrawing the chart,
+   * so it can also be applied when redraws are delayed or suppressed */
+  protected _scheduleSvgResize (): void {
+    this._fitSvgToContainer = true
+    scheduleContainerRender(this._renderTask)
   }
 
   protected _onResize (): void {
@@ -227,7 +268,7 @@ export class ContainerCore {
     const resizeDebounce = config.resizeDebounce ?? ContainerDefaultConfig.resizeDebounce
 
     // Resize the box now so the chart doesn't overflow its parent while the redraw is delayed
-    if (sizing === Sizing.Fit) this._updateSvgSize()
+    if (sizing === Sizing.Fit) this._scheduleSvgResize()
 
     if (!redrawOnResize) return
 

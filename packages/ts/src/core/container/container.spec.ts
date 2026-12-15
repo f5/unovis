@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 // Core
 import { ContainerCore } from '@/core/container'
+import { setContainerRenderBudget } from '@/core/container/render-scheduler'
+import { DEFAULT_CONTAINER_RENDER_BUDGET_MS } from '@/core/container/constants'
 import { XYContainer } from '@/containers/xy-container'
+import { XYContainerConfigInterface } from '@/containers/xy-container/config'
 import { SingleContainer } from '@/containers/single-container'
 import { Line } from '@/components/line'
 import { Tooltip } from '@/components/tooltip'
@@ -52,6 +55,104 @@ describe('container resize observer (jsdom)', () => {
 
     expect(observe).toHaveBeenCalledWith(element)
     expect(disconnect).toHaveBeenCalledTimes(1)
+  })
+
+  describe('container size', () => {
+    // Renders a Line in a container with a mutable size and records every DOM size read
+    const renderMeasurableLine = (config: Partial<XYContainerConfigInterface<Datum>> = {}): {
+      container: XYContainer<Datum>;
+      measureDom: ReturnType<typeof vi.fn>;
+      resizeTo: (width: number, height: number) => void;
+    } => {
+      let size = { width: 640, height: 320 }
+      const measureDom = vi.fn()
+      element = document.createElement('div')
+      Object.defineProperty(element, 'clientWidth', { get: () => { measureDom(); return size.width } })
+      Object.defineProperty(element, 'clientHeight', { get: () => { measureDom(); return size.height } })
+      document.body.appendChild(element)
+
+      const line = new Line<Datum>({ x: d => d.x, y: d => d.y })
+      const container = new XYContainer(element, { components: [line], ...config }, data)
+      const resizeTo = (width: number, height: number): void => { size = { width, height } }
+      return { container, measureDom, resizeTo }
+    }
+
+    it('measures the DOM once per render frame however many times the size is accessed', async () => {
+      const { container, measureDom } = renderMeasurableLine()
+      const rendered = container.render(0)
+      measureDom.mockClear()
+
+      await rendered
+
+      expect(measureDom).toHaveBeenCalledTimes(2)
+      container.destroy()
+    })
+
+    it('skips measuring the DOM when a render is requested', () => {
+      const { container, measureDom } = renderMeasurableLine()
+      measureDom.mockClear()
+
+      const rendered = container.render(0)
+
+      expect(measureDom).not.toHaveBeenCalled()
+      container.destroy()
+      return rendered
+    })
+
+    it('measures all containers scheduled for a frame before any of them renders', async () => {
+      const events: string[] = []
+      const createContainer = (name: string): XYContainer<Datum> => {
+        const el = document.createElement('div')
+        Object.defineProperty(el, 'clientWidth', { get: () => { events.push(`measure ${name}`); return 640 } })
+        document.body.appendChild(el)
+        const line = new Line<Datum>({ x: d => d.x, y: d => d.y })
+        return new XYContainer(el, { components: [line], onRenderComplete: () => events.push(`render ${name}`) }, data)
+      }
+      // Without a frame budget, so that a slow render doesn't move the second container to the next frame
+      setContainerRenderBudget(0)
+      const [first, second] = [createContainer('first'), createContainer('second')]
+      const rendered = Promise.all([first.render(0), second.render(0)])
+      events.length = 0
+
+      await rendered
+
+      expect(events).toEqual(['measure first', 'measure second', 'render first', 'render second'])
+      first.destroy()
+      second.destroy()
+      setContainerRenderBudget(DEFAULT_CONTAINER_RENDER_BUDGET_MS)
+    })
+
+    it('renders with the size the container has in the render frame', async () => {
+      const onRenderComplete = vi.fn()
+      const { container, resizeTo } = renderMeasurableLine({ onRenderComplete })
+      const rendered = container.render(0)
+
+      resizeTo(800, 400)
+      await rendered
+
+      expect(onRenderComplete).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), expect.anything(), 800, 400, expect.any(Number), expect.any(Number))
+      container.destroy()
+    })
+
+    it('reports the current size when accessed outside of a render frame', async () => {
+      const { container, resizeTo } = renderMeasurableLine()
+      await container.render(0)
+
+      resizeTo(800, 400)
+
+      expect([container.containerWidth, container.containerHeight]).toEqual([800, 400])
+      container.destroy()
+    })
+
+    it('reports the laid-out SVG size when the configured size is relative', () => {
+      const { container } = renderMeasurableLine({ width: '100%' })
+      Object.defineProperty(container.element, 'clientWidth', { get: () => 900 })
+
+      const width = container.containerWidth
+
+      expect(width).toBe(900)
+      container.destroy()
+    })
   })
 })
 
