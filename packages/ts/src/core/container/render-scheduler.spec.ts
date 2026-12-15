@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { ContainerRenderTask } from '@/core/container/render-scheduler'
+
 type Scheduler = typeof import('@/core/container/render-scheduler')
 
 let now = 0
@@ -115,6 +117,20 @@ describe('Container render scheduler (jsdom)', () => {
 
       expect(order).toEqual([0])
     })
+  })
+
+  it('measures every scheduled task, then resizes them, before rendering any of them', () => {
+    const events: string[] = []
+    const createPhasedTask = (name: string): ContainerRenderTask => Object.assign(() => { events.push(`render ${name}`) }, {
+      measure: () => { events.push(`measure ${name}`) },
+      resize: () => { events.push(`resize ${name}`) },
+    })
+    scheduler.scheduleContainerRender(createPhasedTask('a'))
+    scheduler.scheduleContainerRender(createPhasedTask('b'))
+
+    runFrame()
+
+    expect(events).toEqual(['measure a', 'measure b', 'resize a', 'resize b', 'render a', 'render b'])
   })
 
   it('runs the remaining tasks when one of them throws', () => {
