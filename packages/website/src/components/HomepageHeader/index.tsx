@@ -45,9 +45,9 @@ export function HomepageHeader (): JSX.Element {
           </button>
         </div>
       </div>
-      <Link className={s.announcement} to="/releases/1.8">
+      <Link className={s.announcement} to="/releases/1.9">
         <Ripple/>
-        <span className={s.announcementText}><b>Unovis 1.8</b> is here with new features, smaller bundles and faster builds</span>
+        <span className={s.announcementText}><b>Unovis 1.9</b> is here with gradient fills, touch support and offline PNG text</span>
       </Link>
     </header>
   )
