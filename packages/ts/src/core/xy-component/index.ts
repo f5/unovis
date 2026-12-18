@@ -37,7 +37,7 @@ export class XYComponentCore<
 
   protected _defaultConfig: ConfigInterface = XYComponentDefaultConfig as ConfigInterface
 
-  protected _clipPathTarget = this.g
+  protected _clipPathTarget: Selection<SVGGElement, unknown, null, undefined> | undefined
 
   private _plotClipPath: string | null = null
   private _plotLabelMargin: Spacing = {}
@@ -75,11 +75,12 @@ export class XYComponentCore<
   }
 
   setClipPath (clipPath: string | null): void {
-    if (this._clipPathTarget !== this.g && clipPath !== this._plotClipPath) {
+    const target = this._clipPathTarget ?? this.g
+    if (target !== this.g && clipPath !== this._plotClipPath) {
       this.g.style('clip-path', null).style('-webkit-clip-path', null)
     }
     this._plotClipPath = clipPath
-    this._clipPathTarget.style('clip-path', clipPath).style('-webkit-clip-path', clipPath)
+    target.style('clip-path', clipPath).style('-webkit-clip-path', clipPath)
   }
 
   setConfig (config: ConfigInterface): void {
