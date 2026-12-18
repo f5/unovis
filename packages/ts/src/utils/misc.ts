@@ -162,3 +162,14 @@ export function parseUnit (value: LengthUnit, basis = 0): number {
   else if (value.endsWith('px')) return parseFloat(value)
   else return parseFloat(value) || 0
 }
+
+/** Returns the smallest rect containing all the given rects */
+export function getRectsUnion (rects: Rect[]): Rect {
+  if (!rects.length) return { x: 0, y: 0, width: 0, height: 0 }
+
+  const x = Math.min(...rects.map(r => r.x))
+  const y = Math.min(...rects.map(r => r.y))
+  const width = Math.max(...rects.map(r => r.x + r.width)) - x
+  const height = Math.max(...rects.map(r => r.y + r.height)) - y
+  return { x, y, width, height }
+}
