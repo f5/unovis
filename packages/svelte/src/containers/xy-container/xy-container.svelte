@@ -1,16 +1,36 @@
 <script lang="ts">
   import { XYContainer } from '@unovis/ts/containers/xy-container'
-  import type { XYContainerConfigInterface } from '@unovis/ts/containers/xy-container/config'
+  import type { XYContainerConfigInterface, XYContainerRenderPayload } from '@unovis/ts/containers/xy-container/config'
   import type { XYComponentCore } from '@unovis/ts/core/xy-component'
   import type { Tooltip } from '@unovis/ts/components/tooltip'
   import type { Crosshair } from '@unovis/ts/components/crosshair'
   import type { Axis } from '@unovis/ts/components/axis'
   import type { Annotations } from '@unovis/ts/components/annotations'
-  import { onMount, setContext } from 'svelte'
+  import { createEventDispatcher, onMount, setContext } from 'svelte'
 
   type Datum = $$Generic
   interface $$Props extends XYContainerConfigInterface<Datum> {
     data?: Datum[];
+  }
+
+  const dispatch = createEventDispatcher<{
+    load: XYContainerRenderPayload;
+    render: XYContainerRenderPayload;
+    redraw: XYContainerRenderPayload;
+  }>()
+
+  let hasLoaded = false
+  const handleRenderComplete: XYContainerConfigInterface<Datum>['onRenderComplete'] = (svg, margin, bleed, containerWidth, containerHeight, componentWidth, componentHeight) => {
+    const userCallback = $$restProps.onRenderComplete as XYContainerConfigInterface<Datum>['onRenderComplete']
+    userCallback?.(svg, margin, bleed, containerWidth, containerHeight, componentWidth, componentHeight)
+    const payload: XYContainerRenderPayload = { svg, margin, bleed, containerWidth, containerHeight, componentWidth, componentHeight }
+    dispatch('render', payload)
+    if (hasLoaded) {
+      dispatch('redraw', payload)
+    } else {
+      hasLoaded = true
+      dispatch('load', payload)
+    }
   }
 
   // Props
@@ -57,6 +77,7 @@
       chart?.updateContainer({
         ...config,
         ...($$restProps as XYContainerConfigInterface<Datum>),
+        onRenderComplete: handleRenderComplete,
       })
 
       return
@@ -73,6 +94,7 @@
       chart?.updateContainer({
         ...config,
         ...($$restProps as XYContainerConfigInterface<Datum>),
+        onRenderComplete: handleRenderComplete,
       })
       animationFrame = 0
     })
@@ -88,7 +110,7 @@
   }
 
   onMount(() => {
-    chart = new XYContainer(ref, config, data)
+    chart = new XYContainer(ref, { ...config, onRenderComplete: handleRenderComplete }, data)
     return () => chart.destroy()
   })
 
