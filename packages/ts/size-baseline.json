@@ -1,34 +1,34 @@
 {
   "xy-container-line": {
-    "min": 118053,
-    "gzip": 39489
+    "min": 109715,
+    "gzip": 36481
   },
   "line-chart": {
-    "min": 171657,
-    "gzip": 56814
+    "min": 173552,
+    "gzip": 57583
   },
   "stacked-bar-area": {
-    "min": 156018,
-    "gzip": 51703
+    "min": 156697,
+    "gzip": 52141
   },
   "donut": {
-    "min": 95544,
-    "gzip": 34065
+    "min": 89100,
+    "gzip": 31856
   },
   "sankey": {
-    "min": 135087,
-    "gzip": 46697
+    "min": 129244,
+    "gzip": 44626
   },
   "graph": {
-    "min": 184347,
-    "gzip": 60679
+    "min": 176882,
+    "gzip": 58110
   },
   "topojson-map": {
-    "min": 183569,
-    "gzip": 63171
+    "min": 173098,
+    "gzip": 59225
   },
   "leaflet-map": {
-    "min": 140248,
-    "gzip": 47723
+    "min": 130697,
+    "gzip": 44252
   }
 }

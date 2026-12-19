@@ -15,10 +15,18 @@ import { FitMode, TextAlign, TrimMode, UnovisText, UnovisTextOptions, VerticalAl
 
 // Utils
 import { smartTransition } from '@/utils/d3'
-import { estimateWrappedTextHeight, getWrappedText, renderTextToSvgTextElement, textAlignToAnchor, trimSVGText, wrapSVGText } from '@/utils/text'
-import { getCachedComputedTextLength, getPreciseStringLengthPx } from '@/utils/text-measure'
+import {
+  breakSVGTextIntoLines,
+  estimateWrappedTextHeight,
+  getWrappedText,
+  renderTextToSvgTextElement,
+  textAlignToAnchor,
+  trimSVGText,
+  trimTextToWidth,
+} from '@/utils/text'
+import { getPreciseStringLengthPx, getRenderedStringLengthsPx, getTextLineExtent } from '@/utils/text-measure'
 import { isEqual, isFunction, areArraysShallowEqual } from '@/utils/data'
-import { getRotatedRectAabb } from '@/utils/misc'
+import { getRectsUnion, getRotatedRectAabb } from '@/utils/misc'
 import { hideOverlappingLabels } from '@/utils/text-overlap'
 import { UNOVIS_TEXT_DEFAULT } from '@/styles/index'
 
@@ -38,6 +46,9 @@ import {
 // Config
 import { AxisDefaultConfig, AxisConfigInterface } from './config'
 
+// Constants
+import { AXIS_LABEL_LINE_HEIGHT_EM, D3_AXIS_GROUP_ATTRIBUTES } from './constants'
+
 // Styles
 import * as s from './style'
 
@@ -45,6 +56,13 @@ type TickTextStyle = {
   fontSize: number;
   fontFamily: string;
   fontWeight?: number;
+}
+
+type AxisLabelLayout = {
+  lines: string[];
+  transform: string;
+  /** The label's box in the axis coordinates */
+  bBox: Rect;
 }
 
 /** Minimum on-screen gap between tick labels (negative `tolerance` of `resolveRectsOverlap`
@@ -59,13 +77,14 @@ export class Axis<Datum> extends XYComponentCore<Datum, AxisConfigInterface<Datu
   private axisGroup: Selection<SVGGElement, unknown, SVGGElement, unknown>
   private gridGroup: Selection<SVGGElement, unknown, SVGGElement, unknown>
 
-  private _axisRawBBox: DOMRect
-  private _axisSizeBBox: SVGRect
+  private _axisRawBBox: Rect
+  private _axisSizeBBox: Rect
   private _requiredMargin: Spacing
   private _preRenderCacheKey: unknown[] | undefined
   private _defaultNumTicks = 3
   private _collideTickLabelsAnimFrameId: ReturnType<typeof requestAnimationFrame>
   private _tickTextStyleCached: TickTextStyle
+  private _labelTextStyleCached: TickTextStyle
 
   protected events = {}
 
@@ -84,15 +103,15 @@ export class Axis<Datum> extends XYComponentCore<Datum, AxisConfigInterface<Datu
     // `tickTextFontSize` is the only config option the cached font metrics depend on
     // (CSS-driven font changes are not tracked, as re-resolving the style forces a reflow)
     if (config?.tickTextFontSize !== this.config.tickTextFontSize) this._tickTextStyleCached = undefined
+    if (config?.labelFontSize !== this.config.labelFontSize) this._labelTextStyleCached = undefined
     super.setConfig(config)
   }
 
-  /** Renders axis to an invisible grouped to calculate automatic chart margins */
+  /** Calculates the axis size and the chart margins it needs, without rendering it */
   public preRender (): void {
     const { config } = this
 
-    // Building and measuring the invisible axis is expensive (a full axis render plus
-    // several getBBox calls), so we skip it when nothing affecting the axis size has changed
+    // Skip the measurement when nothing affecting the axis size has changed
     const cacheKey = [
       config, this.datamodel.data, this._width, this._height,
       ...this.xScale.domain(), ...this.xScale.range(),
@@ -100,36 +119,22 @@ export class Axis<Datum> extends XYComponentCore<Datum, AxisConfigInterface<Datu
     ]
     if (this._preRenderCacheKey && areArraysShallowEqual(cacheKey, this._preRenderCacheKey)) return
 
-    const axisRenderHelperGroup = this.g.append('g').attr('opacity', 0)
-
     // Measure the full fitted set, so the margins account for its label bleed. Deliberately
     // not the `labeled` subset: margins from it would depend on the extreme-label drops, which
     // themselves depend on the margins — an unstable feedback making layout resize-path-dependent
-    this._renderAxis(axisRenderHelperGroup, 0, this._getFittingTickValues()?.fittedTicks)
+    this._axisRawBBox = this._getAxisRawBBox()
 
-    // Align tick text
-    if (config.tickTextAlign) this._alignTickLabels(axisRenderHelperGroup)
-
-    // Store axis raw BBox (without the label) for further label positioning (see _renderAxisLabel)
-    this._axisRawBBox = axisRenderHelperGroup.node().getBBox()
-
-    // Render label and store total axis size and required margins
-    this._renderAxisLabel(axisRenderHelperGroup)
-    this._axisSizeBBox = this._getAxisSize(axisRenderHelperGroup)
+    // Store total axis size, the label included, and required margins
+    const labelBBox = this._getAxisLabelLayout(this._axisRawBBox)?.bBox
+    this._axisSizeBBox = labelBBox ? getRectsUnion([this._axisRawBBox, labelBBox]) : this._axisRawBBox
     this._requiredMargin = this._getRequiredMargin(this._axisSizeBBox)
 
-    axisRenderHelperGroup.remove()
     this._preRenderCacheKey = cacheKey
   }
 
   public getPosition (): Position {
     const { config: { type, position } } = this
     return (position ?? ((type === AxisType.X) ? Position.Bottom : Position.Left)) as Position
-  }
-
-  private _getAxisSize (selection: Selection<SVGGElement, unknown, SVGGElement, undefined>): SVGRect {
-    const bBox = selection.node().getBBox()
-    return bBox
   }
 
   private _getRequiredMargin (axisSize = this._axisSizeBBox): Spacing {
@@ -285,18 +290,23 @@ export class Axis<Datum> extends XYComponentCore<Datum, AxisConfigInterface<Datu
     return gridGen
   }
 
-  private _renderAxis (selection = this.axisGroup, duration = this.config.duration, tickValuesOverride?: TickValues, labeledTickKeys?: Set<string>): void {
+  private _getTickValues (axisScale: ContinuousScale, tickValuesOverride?: TickValues): TickValues {
     const { config } = this
-
-    const axisGen = this._buildAxis()
-    const axisScale = axisGen.scale<ContinuousScale>()
-    const tickValues: TickValues = tickValuesOverride ?? (
+    return tickValuesOverride ?? (
       config.tickValues
         ? this._getConfiguredTickValues()
         : this._shouldRenderMinMaxTicksOnly()
           ? axisScale.domain()
           : axisScale.ticks(this._getNumTicks())
     )
+  }
+
+  private _renderAxis (selection = this.axisGroup, duration = this.config.duration, tickValuesOverride?: TickValues, labeledTickKeys?: Set<string>): void {
+    const { config } = this
+
+    const axisGen = this._buildAxis()
+    const axisScale = axisGen.scale<ContinuousScale>()
+    const tickValues = this._getTickValues(axisScale, tickValuesOverride)
     const tickCount = tickValues.length
     axisGen.tickValues(tickValues)
 
@@ -502,6 +512,120 @@ export class Axis<Datum> extends XYComponentCore<Datum, AxisConfigInterface<Datu
     })
   }
 
+  /** Predicts the box `getBBox` would give the axis rendered by `_renderAxis` with the full fitted tick set:
+   * the domain line, the tick lines and the tick labels. Computed from the text measurements, without rendering */
+  private _getAxisRawBBox (): Rect {
+    const { config } = this
+    const isX = config.type === AxisType.X
+    const axisPosition = this.getPosition()
+    const direction = axisPosition === Position.Top || axisPosition === Position.Left ? -1 : 1
+    const axisGen = this._buildAxis()
+    const axisScale = axisGen.scale<ContinuousScale>()
+    const offset = axisGen.offset()
+    const tickValues = this._getTickValues(axisScale, this._getFittingTickValues()?.fittedTicks)
+
+    // Rects in the coordinates along and across the axis
+    const toRect = (along0: number, along1: number, across0: number, across1: number): Rect => {
+      const [a0, a1] = [Math.min(along0, along1), Math.max(along0, along1)]
+      const [c0, c1] = [Math.min(across0, across1), Math.max(across0, across1)]
+      return isX ? { x: a0, y: c0, width: a1 - a0, height: c1 - c0 } : { x: c0, y: a0, width: c1 - c0, height: a1 - a0 }
+    }
+
+    // The domain path, see `d3-axis` and `_getFullDomainPath`
+    const range = axisScale.range()
+    const tickSizeOuter = axisGen.tickSizeOuter()
+    const rects: Rect[] = [config.fullSize
+      ? toRect(0.5, (isX ? this._width : this._height) + 0.5, 0, 0.5)
+      : toRect(+range[0] + offset, +range[range.length - 1] + offset, offset, tickSizeOuter ? direction * tickSizeOuter : offset),
+    ]
+
+    const style = this._getTickTextStyle()
+    // Wrapping and trimming follow the renderer's measurements
+    const measure = (str: string): number => getPreciseStringLengthPx(str, style.fontFamily, style.fontSize, style.fontWeight)
+    const textMaxWidth = this._getTickTextMaxWidth(tickValues.length)
+    const textOptions = this._getTickTextOptions(textMaxWidth)
+    const [textX, textY] = this._getTickTextOffset(axisPosition, axisGen.tickSize(), style.fontSize)
+    const lineExtent = getTextLineExtent(style.fontFamily, style.fontSize, style.fontWeight, isX ? 'central' : 'hanging')
+    const angle = config.tickTextAngle ?? 0
+    const defaultTextAnchor = isX ? 'middle' : axisPosition === Position.Right ? 'start' : 'end'
+
+    // The labels, wrapped and trimmed the way `_renderAxis` does it
+    const labels = tickValues.map((value, i) => {
+      let text = config.tickFormat?.(value, i, tickValues as number[] | Date[]) ?? `${value}`
+      if (config.tickTextFitMode === FitMode.Trim) text = trimTextToWidth(text, textMaxWidth, config.tickTextTrimType as TrimMode, measure)
+      const wrapped = getWrappedText({ text, ...style }, textOptions.width, undefined, textOptions.fastMode, textOptions.separator, textOptions.wordBreak)
+      // Browsers leave whitespace-only lines out of the box
+      const lines = wrapped[0]?._lines ?? []
+      return { wrapped, lines, visibleLineIndices: lines.map((_, k) => k).filter(k => lines[k].trim()) }
+    })
+    const visibleLines = labels.flatMap(({ lines, visibleLineIndices }) => visibleLineIndices.map(k => lines[k]))
+    const lineWidths = getRenderedStringLengthsPx(visibleLines, style.fontFamily, style.fontSize, style.fontWeight)
+    const lineWidthByText = new Map(visibleLines.map((line, i) => [line, lineWidths[i]]))
+
+    tickValues.forEach((value, i) => {
+      const tickPosition = axisScale(value as never) + offset
+      rects.push(toRect(tickPosition, tickPosition, 0, direction * axisGen.tickSizeInner()))
+
+      // The label, positioned the way `_renderAxis` and `_alignTickLabels` do it
+      const { wrapped, lines, visibleLineIndices } = labels[i]
+      if (!visibleLineIndices.length) return
+
+      const { lineHeight, marginTop } = wrapped[0]
+      const y = textY + (textOptions.verticalAlign === VerticalAlign.Middle ? -estimateWrappedTextHeight(wrapped) / 2 : 0)
+      const width = Math.max(...visibleLineIndices.map(k => lineWidthByText.get(lines[k])))
+      const lineY = (k: number): number => y + marginTop + k * style.fontSize * lineHeight
+      const top = lineY(visibleLineIndices[0]) + lineExtent.top
+      const bottom = lineY(visibleLineIndices[visibleLineIndices.length - 1]) + lineExtent.bottom
+
+      let textAnchor = defaultTextAnchor
+      let translateX = 0
+      if (config.tickTextAlign) {
+        const position: [number, number] = isX ? [this.xScale(value as never), 0] : [0, this.yScale(value as never)]
+        const textAlign = (isFunction(config.tickTextAlign)
+          ? config.tickTextAlign(value, i, tickValues as number[] | Date[], position, this._width, this._height)
+          : config.tickTextAlign) as TextAlign
+        textAnchor = textAlignToAnchor(textAlign)
+        // `_alignTickLabels` runs before the new size is known, so it uses the previous one
+        translateX = isX ? 0 : this._getYTickTextTranslate(textAlign, axisPosition, this._axisRawBBox?.width ?? 0)
+      }
+
+      const x = textAnchor === 'start' ? textX : textAnchor === 'middle' ? textX - width / 2 : textX - width
+      // `_alignTickLabels` rotates the label around the tick, `renderTextToSvgTextElement` around the text position
+      const [cx, cy] = config.tickTextAlign ? [0, 0] : [textX, y]
+      const rotated = getRotatedRectAabb({ x: x - cx, y: top - cy, width, height: bottom - top }, angle / 180 * Math.PI)
+      const rect = { ...rotated, x: rotated.x + cx + translateX, y: rotated.y + cy }
+      rects.push(isX ? { ...rect, x: rect.x + tickPosition } : { ...rect, y: rect.y + tickPosition })
+    })
+
+    return getRectsUnion(rects)
+  }
+
+  /** Returns the cached axis label text style, resolving it on first use from a throwaway element with the same class */
+  private _getLabelTextStyle (): TickTextStyle {
+    if (this._labelTextStyleCached) return this._labelTextStyleCached
+
+    const helper = this._appendStyleProbeGroup()
+    const element = helper.append('text')
+      .attr('class', s.label)
+      .style('font-size', this.config.labelFontSize)
+      .node()
+    const styleDeclaration = getComputedStyle(element)
+    this._labelTextStyleCached = {
+      fontSize: Number.parseFloat(styleDeclaration.fontSize) || UNOVIS_TEXT_DEFAULT.fontSize,
+      fontFamily: styleDeclaration.fontFamily,
+      fontWeight: Number.parseFloat(styleDeclaration.fontWeight) || undefined,
+    }
+    helper.remove()
+    return this._labelTextStyleCached
+  }
+
+  /** A throwaway group styled like the axis group rendered by `d3-axis`, to resolve the text styles in */
+  private _appendStyleProbeGroup (): Selection<SVGGElement, unknown, null, undefined> {
+    const group = this.g.append('g')
+    Object.entries(D3_AXIS_GROUP_ATTRIBUTES).forEach(([name, value]) => group.attr(name, value))
+    return group
+  }
+
   /** Returns the cached tick label text style, resolving it on first use — from the given
    * element when provided, otherwise from a throwaway element with the same classes */
   private _getTickTextStyle (textElement?: SVGTextElement): TickTextStyle {
@@ -509,13 +633,16 @@ export class Axis<Datum> extends XYComponentCore<Datum, AxisConfigInterface<Datu
       return this._tickTextStyleCached
     }
 
-    const helper = textElement ? undefined : this.g.append('g')
+    const helper = textElement ? undefined : this._appendStyleProbeGroup()
+    const element = textElement ?? helper.append('g')
       .attr('class', s.tick)
       .style('font-size', this.config.tickTextFontSize)
-    const element = textElement ?? helper.append('text').attr('class', s.tickLabel).node()
+      .append('text')
+      .attr('class', s.tickLabel)
+      .node()
     const styleDeclaration = getComputedStyle(element)
     this._tickTextStyleCached = {
-      fontSize: Number.parseFloat(styleDeclaration.fontSize),
+      fontSize: Number.parseFloat(styleDeclaration.fontSize) || UNOVIS_TEXT_DEFAULT.fontSize,
       fontFamily: styleDeclaration.fontFamily,
       fontWeight: Number.parseFloat(styleDeclaration.fontWeight) || undefined,
     }
@@ -572,59 +699,61 @@ export class Axis<Datum> extends XYComponentCore<Datum, AxisConfigInterface<Datu
   }
 
   private _renderAxisLabel (selection = this.axisGroup): void {
-    const { type, label, labelMargin, labelFontSize, labelTextFitMode, labelTextSeparator } = this.config
-
-    // Remove the old label first to calculate the axis size properly
     selection.selectAll(`.${s.label}`).remove()
 
-    if (!label) return
+    const layout = this._getAxisLabelLayout(this._axisRawBBox ?? this._getAxisRawBBox())
+    if (!layout) return
 
-    // Calculate label position and rotation
-    const axisPosition = this.getPosition()
-    // We always use this.axisRenderHelperGroup to calculate the size of the axis because
-    //    this.axisGroup will give us incorrect values due to animation
-    const { width: axisWidth, height: axisHeight } = this._axisRawBBox ?? selection.node().getBBox()
-
-    const rotation = type === AxisType.Y ? -90 : 0
-
-    // Create the text element (without transform first)
     const textElement = selection
       .append('text')
       .attr('class', s.label)
       .attr('dy', `${this._getLabelDY()}em`)
-      .style('font-size', labelFontSize)
+      .style('font-size', this.config.labelFontSize)
       .style('fill', this.config.labelColor)
+      .attr('transform', layout.transform)
 
-    // Set the text content
-    textElement.text(label)
+    if (layout.lines.length === 1) textElement.text(layout.lines[0])
+    else {
+      layout.lines.forEach((line, i) => {
+        const tspan = textElement.append('tspan').attr('x', 0).text(line)
+        if (i) tspan.attr('dy', `${AXIS_LABEL_LINE_HEIGHT_EM}em`)
+      })
+    }
+  }
 
+  /** Wraps or trims the axis label and calculates its position next to the axis of the given size, without rendering it */
+  private _getAxisLabelLayout (axisBBox: Rect): AxisLabelLayout | undefined {
+    const { type, label, labelMargin, labelTextFitMode, labelTextSeparator, labelTextTrimType } = this.config
+    if (!label) return undefined
+
+    // Calculate label position and rotation
+    const axisPosition = this.getPosition()
+    const { width: axisWidth, height: axisHeight } = axisBBox
+    const rotation = type === AxisType.Y ? -90 : 0
+
+    const style = this._getLabelTextStyle()
+    // Wrapping and trimming follow the renderer's measurements
+    const measure = (str: string): number => getPreciseStringLengthPx(str, style.fontFamily, style.fontSize, style.fontWeight)
+
+    let lines = [label]
     let isWrapped = false
     if (labelTextFitMode === FitMode.Wrap) {
       // For Y-axis, use the chart height as the maximum width before rotation
       const maxWidth = type === AxisType.Y ? this._height : this._width
-      const currentTextWidth = getCachedComputedTextLength(textElement.node())
-
-      if (currentTextWidth > maxWidth) {
-        wrapSVGText(textElement, maxWidth, labelTextSeparator)
+      if (measure(label) > maxWidth) {
+        lines = breakSVGTextIntoLines(label, maxWidth, labelTextSeparator, measure)
         isWrapped = true
       }
-    }
-
-    // Calculate offset after wrapping to get accurate dimensions
-    let labelWidth = axisWidth
-    let labelHeight = axisHeight
-    if (labelTextFitMode === FitMode.Wrap) {
-      const labelBBox = textElement.node().getBBox()
-      labelWidth = labelBBox.width
-      labelHeight = labelBBox.height
     } else {
-      const trimWidth = type === AxisType.X ? labelWidth : labelHeight
-      trimSVGText(textElement, trimWidth, this.config.labelTextTrimType as TrimMode)
-
-      const trimmedBBox = textElement.node().getBBox()
-      labelWidth = trimmedBBox.width
-      labelHeight = trimmedBBox.height
+      const trimWidth = type === AxisType.X ? axisWidth : axisHeight
+      lines = [trimTextToWidth(label, trimWidth, labelTextTrimType as TrimMode, measure)]
     }
+
+    // The label is centered horizontally and sits on the alphabetic baseline shifted by `dy`
+    const lineExtent = getTextLineExtent(style.fontFamily, style.fontSize, style.fontWeight)
+    const labelWidth = Math.max(...getRenderedStringLengthsPx(lines, style.fontFamily, style.fontSize, style.fontWeight))
+    const labelTop = this._getLabelDY() * style.fontSize + lineExtent.top
+    const labelHeight = (lines.length - 1) * AXIS_LABEL_LINE_HEIGHT_EM * style.fontSize + lineExtent.bottom - lineExtent.top
 
     /*
       we need to calculate the offset for the label based on the position and the fit mode
@@ -647,8 +776,14 @@ export class Axis<Datum> extends XYComponentCore<Datum, AxisConfigInterface<Datu
     const marginX = type === AxisType.X ? 0 : (-1) ** (+(axisPosition === Position.Left)) * labelMargin
     const marginY = type === AxisType.X ? (-1) ** (+(axisPosition === Position.Top)) * labelMargin : 0
 
-    // Apply transform and rotation after all calculations
-    textElement.attr('transform', `translate(${offsetX + marginX},${offsetY + marginY}) rotate(${rotation})`)
+    const translateX = offsetX + marginX
+    const translateY = offsetY + marginY
+    const rotated = getRotatedRectAabb({ x: -labelWidth / 2, y: labelTop, width: labelWidth, height: labelHeight }, rotation / 180 * Math.PI)
+    return {
+      lines,
+      transform: `translate(${translateX},${translateY}) rotate(${rotation})`,
+      bBox: { ...rotated, x: rotated.x + translateX, y: rotated.y + translateY },
+    }
   }
 
   private _getLabelDY (): number {
@@ -691,6 +826,7 @@ export class Axis<Datum> extends XYComponentCore<Datum, AxisConfigInterface<Datu
     const { config: { type, tickTextAlign, tickTextAngle, position } } = this
     const activeTickTexts = axisGroup.selectAll<SVGTextElement, number | Date>(`g.tick > text:not(.${s.tickTextExiting})`)
     const ticksData = activeTickTexts.data() as number[] | Date[]
+    const axisWidth = type === AxisType.X ? 0 : this._axisRawBBox?.width ?? this._getAxisRawBBox().width
 
     activeTickTexts.each((_, i, elements) => {
       const tickTextElement = elements[i] as SVGTextElement
@@ -702,7 +838,7 @@ export class Axis<Datum> extends XYComponentCore<Datum, AxisConfigInterface<Datu
         : [0, this.yScale(tickDatum as never)]
       const textAlign = (isFunction(tickTextAlign) ? tickTextAlign(tickDatum, i, ticksData, tickPosition, this._width, this._height) : tickTextAlign) as TextAlign
       const textAnchor = textAlignToAnchor(textAlign)
-      const translateX = type === AxisType.X ? 0 : this._getYTickTextTranslate(textAlign, position as Position)
+      const translateX = type === AxisType.X ? 0 : this._getYTickTextTranslate(textAlign, position as Position, axisWidth)
 
       const translateValue = tickTextAngle ? `translate(${translateX},0) rotate(${tickTextAngle})` : `translate(${translateX},0)`
       select(tickTextElement)
@@ -711,14 +847,12 @@ export class Axis<Datum> extends XYComponentCore<Datum, AxisConfigInterface<Datu
     })
   }
 
-  private _getYTickTextTranslate (textAlign: TextAlign, axisPosition: Position = Position.Left): number {
+  private _getYTickTextTranslate (textAlign: TextAlign, axisPosition: Position = Position.Left, axisWidth: number): number {
     /*
       Default in D3 is 9, tickPadding is the spacing in pixels between the tick and it's label. Default: `8`
     */
     const defaultTickTextSpacingPx = this.config.tickPadding + 1
-
-    // this._axisRawBBox will be undefined when autoMargin is undefined
-    const width = (this._axisRawBBox?.width ?? this.axisGroup.node()?.getBBox().width ?? 0) - defaultTickTextSpacingPx
+    const width = axisWidth - defaultTickTextSpacingPx
 
     switch (textAlign) {
       case TextAlign.Left: return axisPosition === Position.Left ? width * -1 : 0

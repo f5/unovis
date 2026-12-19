@@ -132,6 +132,63 @@ export function splitString (text: string, separators = [' ']): string[] {
 }
 
 /**
+ * Breaks the text into the lines `wrapSVGText` renders, measuring them with the provided function.
+ * @param {string} text - The text to break.
+ * @param {number} width - The maximum allowed line width.
+ * @param {(string | string[])} [separator=[' ', '-', '.', ',']] - The separator(s) to be used for wrapping.
+ * @param {(line: string) => number} measure - Returns the rendered width of a line.
+ * @returns {string[]} The lines.
+ */
+export function breakSVGTextIntoLines (
+  text: string,
+  width: number,
+  separator: string | string[] = [' ', '-', '.', ','],
+  measure: (line: string) => number
+): string[] {
+  const separators = (isArray(separator) ? separator : [separator]) as string[]
+  const words = splitString(text, separators)
+
+  const lines: string[] = []
+  let line = `${words[0]}`
+  words.forEach((word, i) => {
+    if (i === 0) return
+
+    if (measure(`${line}${word}`) > width) {
+      lines.push(line.trim())
+      line = word
+    } else line += word
+  })
+  lines.push(line)
+  return lines
+}
+
+/**
+ * Trims the text until it fits into `maxWidth`, measuring it with the provided function. The ellipsis counts towards the width.
+ * @param {string} text - The text to trim.
+ * @param {number} maxWidth - The maximum width of the text.
+ * @param {TrimMode} trimType - The type of trim (start, middle, or end).
+ * @param {(str: string) => number} measure - Returns the rendered width of a string.
+ * @returns {string} The trimmed text, or the original text when it fits.
+ */
+export function trimTextToWidth (text: string, maxWidth: number, trimType: TrimMode, measure: (str: string) => number): string {
+  if (measure(text) <= maxWidth) return text
+
+  // Binary search keeps this to ~log2(n) measurements
+  let minCharacters = 0
+  let maxCharacters = text.length
+  let bestFitCharacters = 0
+  while (minCharacters <= maxCharacters) {
+    const candidateCharacters = (minCharacters + maxCharacters) >> 1
+    if (measure(trimString(text, candidateCharacters, trimType)) <= maxWidth) {
+      bestFitCharacters = candidateCharacters
+      minCharacters = candidateCharacters + 1
+    } else maxCharacters = candidateCharacters - 1
+  }
+
+  return trimString(text, bestFitCharacters, trimType)
+}
+
+/**
  * Wraps an SVG text element to fit within the specified width.
  * @param {Selection<SVGTextElement, any, SVGElement, any>} textElement - The SVG text element to be wrapped.
  * @param {number} width - The maximum allowed width for the text element.
@@ -145,32 +202,16 @@ export function wrapSVGText (
   const text = textElement.text()
   if (!text) return
 
-  // Wrap
-  const separators = (isArray(separator) ? separator : [separator]) as string[]
-  const words = splitString(text, separators)
   const x = parseFloat(textElement.attr('x')) || 0
-
   textElement.text('')
-  let tspan = textElement.append('tspan').attr('x', x)
-  let tspanContent = `${words[0]}`
-  tspan.text(tspanContent)
+  const probe = textElement.append('tspan')
+  const lines = breakSVGTextIntoLines(text, width, separator, line => getCachedComputedTextLength(probe.text(line).node()))
+  probe.remove()
 
-  words.forEach((word, i) => {
-    if (i === 0) return
-
-    const tspanText = `${tspanContent}${word}`
-    tspan.text(tspanText)
-    const tspanWidth = getCachedComputedTextLength(tspan.node())
-    if (tspanWidth > width) {
-      tspan.text(tspanContent.trim())
-
-      tspan = textElement.append('tspan')
-        .attr('x', x)
-        .attr('dy', '1.2em')
-        .text(word)
-
-      tspanContent = word
-    } else tspanContent += word
+  lines.forEach((line, i) => {
+    const tspan = textElement.append('tspan').attr('x', x)
+    if (i) tspan.attr('dy', '1.2em')
+    tspan.text(line)
   })
 }
 
@@ -211,25 +252,10 @@ export function trimSVGText (
   }
 
   // Accurate path: measure the real rendered width and shrink until the trimmed
-  // text (ellipsis included) actually fits. Binary search keeps this to ~log2(n)
-  // measurements, and measurement is canvas-backed so each is cheap.
-  const node = svgTextSelection.node()
-  if (getCachedComputedTextLength(node) <= maxWidth) return false
-
-  let minCharacters = 0
-  let maxCharacters = textLength
-  let bestFitCharacters = 0
-  while (minCharacters <= maxCharacters) {
-    const candidateCharacters = (minCharacters + maxCharacters) >> 1
-    svgTextSelection.text(trimString(text, candidateCharacters, trimType))
-    if (getCachedComputedTextLength(node) <= maxWidth) {
-      bestFitCharacters = candidateCharacters
-      minCharacters = candidateCharacters + 1
-    } else maxCharacters = candidateCharacters - 1
-  }
-
-  svgTextSelection.text(trimString(text, bestFitCharacters, trimType))
-  return true
+  // text (ellipsis included) actually fits.
+  const trimmed = trimTextToWidth(text, maxWidth, trimType, str => getCachedComputedTextLength(svgTextSelection.text(str).node()))
+  svgTextSelection.text(trimmed)
+  return trimmed !== text
 }
 
 
