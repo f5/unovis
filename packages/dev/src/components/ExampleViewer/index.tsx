@@ -33,8 +33,7 @@ export async function exampleViewerLoader ({ params }: { params: Params }): Prom
   return params
 }
 
-async function loadFilePreview (file: string): Promise<string> {
-  const url = `/examples/${file}`
+async function loadFilePreview (url: string): Promise<string> {
   const response = await fetch(url, { headers: { range: `bytes=0-${PREVIEW_BYTE_LIMIT - 1}` } })
   const text = await response.text()
 
@@ -71,9 +70,10 @@ export async function loadExampleFiles (exampleGroup: ExampleGroup, exampleTitle
 
   for (const file of sortedFiles) {
     if (file.endsWith('.svg')) continue
+    const url = new URL(`examples/${file}`, document.baseURI).href
     const content = /\.(json|csv|tsv)$/.test(file)
-      ? await loadFilePreview(file)
-      : await fetch(`/examples/${file}`).then(response => response.text())
+      ? await loadFilePreview(url)
+      : await fetch(url).then(response => response.text())
     files[file.replace(/.*\//, '')] = { code: content }
   }
   return files
