@@ -6,7 +6,7 @@
 | react                                | perpetual      | MIT          | 19.2.4            | n/a                                                                |
 | react-dom                            | perpetual      | MIT          | 19.2.4            | n/a                                                                |
 | react-resizable-panels               | perpetual      | MIT          | 2.1.9             | Brian Vaughn <brian.david.vaughn@gmail.com>                        |
-| react-router-dom                     | perpetual      | MIT          | 6.30.3            | Remix Software <hello@remix.run>                                   |
+| react-router-dom                     | perpetual      | MIT          | 7.18.8            | Remix Software <hello@remix.run>                                   |
 | serve                                | perpetual      | MIT          | 14.2.6            | n/a                                                                |
 | @emotion/css                         | perpetual      | MIT          | 11.13.5           | Kye Hohenberger                                                    |
 | d3-array                             | perpetual      | ISC          | 3.2.4             | Mike Bostock http://bost.ocks.org/mike                             |

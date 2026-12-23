@@ -40,11 +40,11 @@
     "@unovis/ts": "workspace:*"
   },
   "devDependencies": {
-    "@angular/core": "^20.3.27",
-    "@angular/common": "^20.3.27",
-    "@angular/platform-browser": "^20.3.27",
-    "@angular/compiler": "^20.3.27",
-    "@angular/platform-browser-dynamic": "^20.3.27",
+    "@angular/core": "^20.3.36",
+    "@angular/common": "^20.3.36",
+    "@angular/platform-browser": "^20.3.36",
+    "@angular/compiler": "^20.3.36",
+    "@angular/platform-browser-dynamic": "^20.3.36",
     "@unovis/angular": "workspace:*",
     "reflect-metadata": "^0.1.14",
     "rxjs": "^7.8.2",

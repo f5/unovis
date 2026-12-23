@@ -11,5 +11,5 @@
 | @types/node         | perpetual      | MIT          | 20.19.43          | n/a                                                 |
 | rimraf              | perpetual      | ISC          | 3.0.2             | Isaac Z. Schlueter <i@izs.me> (http://blog.izs.me/) |
 | typescript          | perpetual      | Apache-2.0   | 5.6.3             | Microsoft Corp.                                     |
-| vitest              | perpetual      | MIT          | 3.2.7             | Anthony Fu <anthonyfu117@hotmail.com>               |
+| vitest              | perpetual      | MIT          | 4.1.12            | Anthony Fu <anthonyfu117@hotmail.com>               |
 
