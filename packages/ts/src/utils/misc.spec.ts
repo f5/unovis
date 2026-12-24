@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { parseUnit } from '@/utils/misc'
+import { getRectsUnion, parseUnit } from '@/utils/misc'
 
 describe('parseUnit', () => {
   it.each<{ input: `calc(${string})`; basis: number; expected: number }>([
@@ -41,5 +41,17 @@ describe('parseUnit', () => {
     } finally {
       warn.mockRestore()
     }
+  })
+})
+
+describe('getRectsUnion', () => {
+  it('returns the smallest rect containing all the rects', () => {
+    const union = getRectsUnion([{ x: 0, y: 10, width: 20, height: 5 }, { x: -5, y: 12, width: 10, height: 20 }])
+
+    expect(union).toEqual({ x: -5, y: 10, width: 25, height: 22 })
+  })
+
+  it('returns an empty rect at the origin when there are no rects', () => {
+    expect(getRectsUnion([])).toEqual({ x: 0, y: 0, width: 0, height: 0 })
   })
 })
