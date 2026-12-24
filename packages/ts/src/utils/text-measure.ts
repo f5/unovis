@@ -94,6 +94,65 @@ export function getCachedFontFamily (el: Element): string {
   return getFontInfo(el).fontFamily
 }
 
+const normalizeFontFamily = (family: string): string => family.trim().replace(/^["']|["']$/g, '').toLowerCase()
+const fontWeightToNumber = (weight: string): number => weight === 'bold' ? 700 : weight === 'normal' ? 400 : +weight
+const getFontStyleKeyword = (style: string): string => style.split(/\s+/)[0]
+
+/** How well a face matches the desired weight following the CSS font matching algorithm, lower is better:
+ * https://www.w3.org/TR/css-fonts-4/#font-style-matching */
+function getFontWeightMatchRank (face: FontFace, weight: number): [number, number] {
+  const [minWeight, maxWeight = minWeight] = face.weight.split(/\s+/).map(fontWeightToNumber)
+  const faceWeight = Math.min(Math.max(weight, minWeight), maxWeight)
+  if (faceWeight === weight) return [0, 0]
+
+  const isHeavier = faceWeight > weight
+  const distance = Math.abs(faceWeight - weight)
+  if (weight >= 400 && weight <= 500) {
+    if (isHeavier && faceWeight <= 500) return [1, distance]
+    return isHeavier ? [3, distance] : [2, distance]
+  }
+  return (weight < 400 ? !isHeavier : isHeavier) ? [1, distance] : [2, distance]
+}
+
+const compareRanks = (a: [number, number], b: [number, number]): number => a[0] - b[0] || a[1] - b[1]
+
+/** Whether the text inside the element may be rendered with any of the font faces: a face is used when the browser
+ * would pick it out of all the faces of its family for the text's weight. When there's no face with the text's
+ * style, the browser falls back to another style, so we assume the face may be used */
+export function isFontFaceUsedBy (element: Element, fontFaces: readonly FontFace[]): boolean {
+  const documentFaces: FontFace[] = []
+  globalThis.document?.fonts?.forEach(face => documentFaces.push(face))
+
+  const textFonts = new Set<string>()
+  element.querySelectorAll('text').forEach(text => {
+    const { fontFamily, fontStyle, fontWeight } = getComputedStyle(text)
+    textFonts.add(`${fontStyle}|${fontWeight}|${fontFamily}`)
+  })
+
+  for (const textFont of textFonts) {
+    const [style, weightString, familyList] = textFont.split('|')
+    const families = familyList.split(',').map(normalizeFontFamily)
+    const weight = fontWeightToNumber(weightString)
+
+    for (const face of fontFaces) {
+      const family = normalizeFontFamily(face.family)
+      if (!families.includes(family)) continue
+
+      const sameStyleFaces = documentFaces.filter(f => normalizeFontFamily(f.family) === family && getFontStyleKeyword(f.style) === getFontStyleKeyword(style))
+      if (getFontStyleKeyword(face.style) !== getFontStyleKeyword(style)) {
+        if (!sameStyleFaces.length) return true
+        continue
+      }
+
+      // Ties count as used: e.g. fonts split into `unicode-range` subsets have several faces with the same weight
+      const rank = getFontWeightMatchRank(face, weight)
+      if (sameStyleFaces.every(f => compareRanks(rank, getFontWeightMatchRank(f, weight)) <= 0)) return true
+    }
+  }
+
+  return false
+}
+
 export function getCachedComputedTextLength (el: SVGTextElement | SVGTSpanElement): number {
   const text = el.textContent || ''
   const { font } = getFontInfo(el)
