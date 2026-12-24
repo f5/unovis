@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="T">
 import { XYContainer } from '@unovis/ts/containers/xy-container'
-import { XYContainerConfigInterface } from '@unovis/ts/containers/xy-container/config'
+import { XYContainerConfigInterface, XYContainerRenderPayload } from '@unovis/ts/containers/xy-container/config'
 import { XYComponentCore } from '@unovis/ts/core/xy-component'
 import { Tooltip } from '@unovis/ts/components/tooltip'
 import { Crosshair } from '@unovis/ts/components/crosshair'
@@ -12,6 +12,12 @@ import { useForwardProps } from "../../utils/props"
 import '../../styles'
 
 const props = defineProps<XYContainerConfigInterface<T> & { data?: T[] }>()
+const emit = defineEmits<{
+  load: [payload: XYContainerRenderPayload];
+  render: [payload: XYContainerRenderPayload];
+  redraw: [payload: XYContainerRenderPayload];
+}>()
+
 const { data } = toRefs(props)
 const parsedProps = useForwardProps(props)
 
@@ -29,12 +35,25 @@ const config = shallowReactive({
 }) as XYContainerConfigInterface<T>
 const elRef = ref<HTMLDivElement>()
 
+let hasLoaded = false
+const handleRenderComplete: XYContainerConfigInterface<T>['onRenderComplete'] = (svg, margin, bleed, containerWidth, containerHeight, componentWidth, componentHeight) => {
+  parsedProps.value.onRenderComplete?.(svg, margin, bleed, containerWidth, containerHeight, componentWidth, componentHeight)
+  const payload: XYContainerRenderPayload = { svg, margin, bleed, containerWidth, containerHeight, componentWidth, componentHeight }
+  emit('render', payload)
+  if (hasLoaded) {
+    emit('redraw', payload)
+  } else {
+    hasLoaded = true
+    emit('load', payload)
+  }
+}
+
 const initChart = () => {
   if (chart.value || !elRef.value) return
   // config holds only child-registration slots — if all are empty, no slot has registered yet
   const hasContent = Object.values(config).some(v => Array.isArray(v) ? v.length : v)
   if (!hasContent) return
-  chart.value = new XYContainer(elRef.value, { ...toRaw(config) }, data.value)
+  chart.value = new XYContainer(elRef.value, { ...toRaw(config), onRenderComplete: handleRenderComplete }, data.value)
 }
 
 // Child components call this after updating their data or config, so the chart re-renders.
@@ -44,7 +63,7 @@ const dirty = () => { chart.value?.render() }
 watchEffect(() => {
   initChart()
   // Spreading `config` (shallow-reactive) tracks child component registrations
-  chart.value?.updateContainer({ ...toRaw(parsedProps.value), ...config })
+  chart.value?.updateContainer({ ...toRaw(parsedProps.value), ...config, onRenderComplete: handleRenderComplete })
 })
 
 watch(data, () => {
