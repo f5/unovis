@@ -312,7 +312,8 @@ function breakTextIntoLines (
       if (textLengthPx < width || i === 0) {
         line += words[i]
       } else {
-        lines.push(line.trim())
+        // Keep the separator at the break so the rendered text (textContent) still contains it
+        lines.push(line.trimStart())
         line = words[i]
       }
 
