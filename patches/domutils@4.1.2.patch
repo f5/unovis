@@ -1,0 +1,28 @@
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -5,4 +5,10 @@
+ export * from "./querying.js";
+ export * from "./stringify.js";
+ export * from "./traversal.js";
+-//# sourceMappingURL=index.js.map
+\ No newline at end of file
++//# sourceMappingURL=index.js.map
++// Re-export the node-type helpers removed in domutils 4. css-select 4/5/6 and cheerio (used by renderkid, cheerio-select, svgo, beasties)
++// calls adapter.isTag on domutils. Remove this patch once those consumers move to css-select 7.
++export { hasChildren, isCDATA, isComment, isDocument, isTag, isText } from "domhandler";
++export function findOneChild(test, nodes) {
++    return nodes.find(test);
++}
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -5,4 +5,6 @@
+ export * from "./querying.js";
+ export * from "./stringify.js";
+ export * from "./traversal.js";
+-//# sourceMappingURL=index.d.ts.map
+\ No newline at end of file
++//# sourceMappingURL=index.d.ts.map
++export { hasChildren, isCDATA, isComment, isDocument, isTag, isText } from "domhandler";
++export declare function findOneChild<T>(test: (elem: T) => boolean, nodes: T[]): T | undefined;
