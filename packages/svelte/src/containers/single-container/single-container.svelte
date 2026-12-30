@@ -1,9 +1,11 @@
 <script lang="ts">
   import { SingleContainer } from '@unovis/ts/containers/single-container'
+  import { SingleContainerDefaultConfig } from '@unovis/ts/containers/single-container/config'
   import type { SingleContainerConfigInterface, SingleContainerRenderPayload } from '@unovis/ts/containers/single-container/config'
   import type { ComponentCore } from '@unovis/ts/core/component'
   import type { Tooltip } from '@unovis/ts/components/tooltip'
   import type { Annotations } from '@unovis/ts/components/annotations'
+  import { mergeByReference } from '@unovis/ts/utils/data'
   import { arePropsEqual } from '../../utils/props'
   import { createEventDispatcher, onDestroy, setContext } from 'svelte'
 
@@ -74,8 +76,10 @@
 
   // Reactive statements
   $: if (data !== undefined) chart?.setData(data)
+  // The chart merges its config with the defaults, so the props need the same merge for partial objects (e.g. `margin`) to compare equal
+  $: mergedProps = mergeByReference(SingleContainerDefaultConfig, props) as Record<string, unknown>
   // `onRenderComplete` is skipped because the chart gets `handleRenderComplete`, which always calls the latest callback
-  $: shouldUpdate = Object.keys(props).some(k => k !== 'onRenderComplete' && !arePropsEqual((chart?.config as Record<string, unknown>)?.[k], (props as Record<string, unknown>)[k]))
+  $: shouldUpdate = Object.keys(props).some(k => k !== 'onRenderComplete' && !arePropsEqual((chart?.config as Record<string, unknown>)?.[k], mergedProps[k]))
   $: if (shouldUpdate) updateChart()
   $: if (component) chart === undefined ? initChart() : updateChart(true)
 

@@ -23,7 +23,7 @@ interface Container {
 
 interface Fixture {
   components: () => Record<string, Component>;
-  getState: () => { numRenders: number; events: string[] };
+  getState: () => { numRenders: number; events: string[]; margin: unknown };
   update: (action: string) => void;
   destroy: () => void;
   containers: Container[];
@@ -273,6 +273,16 @@ for (const runtime of new Set(cases.map(c => c.runtime))) {
       app.update('height')
       for (let i = 0; i < 5; i++) await settle(window)
       assert.equal(app.getState().numRenders, numRenders + 1)
+
+      app.update('mutate-margin')
+      for (let i = 0; i < 5; i++) await settle(window)
+      assert.equal(app.getState().numRenders, numRenders + 2)
+      assert.deepEqual({ ...app.getState().margin as object }, { top: 10, bottom: 0, left: 5, right: 0 })
+
+      app.update('remove-margin-side')
+      for (let i = 0; i < 5; i++) await settle(window)
+      assert.equal(app.getState().numRenders, numRenders + 3)
+      assert.deepEqual({ ...app.getState().margin as object }, { top: 10, bottom: 0, left: 0, right: 0 })
       assert.deepEqual(errors, [])
     } finally {
       window.close()
