@@ -154,9 +154,7 @@ export class SingleContainer<Data> extends ContainerCore {
         .attr('viewBox', `${0} ${0} ${componentWidth} ${fitToWidth ? scaledHeight : componentHeight}`)
         .attr('preserveAspectRatio', 'xMinYMin')
     } else {
-      this.svg
-        .attr('width', this.config.width || this.containerWidth)
-        .attr('height', this.config.height || this.containerHeight)
+      this._updateSvgSize()
     }
 
     // Schedule the actual rendering in the next frame (shared with ContainerCore.render)
