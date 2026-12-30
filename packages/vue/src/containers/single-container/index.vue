@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="T">
 import { SingleContainer } from '@unovis/ts/containers/single-container'
-import { SingleContainerConfigInterface } from '@unovis/ts/containers/single-container/config'
+import { SingleContainerConfigInterface, SingleContainerRenderPayload } from '@unovis/ts/containers/single-container/config'
 import { ComponentCore } from '@unovis/ts/core/component'
 import { Tooltip } from '@unovis/ts/components/tooltip'
 import { Annotations } from '@unovis/ts/components/annotations'
@@ -10,6 +10,12 @@ import { useForwardProps } from "../../utils/props"
 import '../../styles'
 
 const props = defineProps<SingleContainerConfigInterface<T> & { data?: T }>()
+const emit = defineEmits<{
+  load: [payload: SingleContainerRenderPayload];
+  render: [payload: SingleContainerRenderPayload];
+  redraw: [payload: SingleContainerRenderPayload];
+}>()
+
 const { data } = toRefs(props)
 const parsedProps = useForwardProps(props)
 
@@ -24,10 +30,23 @@ const config = shallowReactive({
 }) as SingleContainerConfigInterface<T>
 const elRef = ref<HTMLDivElement>()
 
+let hasLoaded = false
+const handleRenderComplete: SingleContainerConfigInterface<T>['onRenderComplete'] = (svg, margin, containerWidth, containerHeight, componentWidth, componentHeight) => {
+  parsedProps.value.onRenderComplete?.(svg, margin, containerWidth, containerHeight, componentWidth, componentHeight)
+  const payload: SingleContainerRenderPayload = { svg, margin, containerWidth, containerHeight, componentWidth, componentHeight }
+  emit('render', payload)
+  if (hasLoaded) {
+    emit('redraw', payload)
+  } else {
+    hasLoaded = true
+    emit('load', payload)
+  }
+}
+
 const initChart = () => {
   if (chart.value) return
   if (elRef.value && config.component)
-    chart.value = new SingleContainer(elRef.value, { ...toRaw(config) }, data.value)
+    chart.value = new SingleContainer(elRef.value, { ...toRaw(config), onRenderComplete: handleRenderComplete }, data.value)
 }
 
 // Child components call this after updating their data or config, so the chart re-renders.
@@ -37,7 +56,7 @@ const dirty = () => { chart.value?.render() }
 watchEffect(() => {
   initChart()
   // Spreading `config` (shallow-reactive) tracks child component registrations
-  chart.value?.updateContainer({ ...toRaw(parsedProps.value), ...config })
+  chart.value?.updateContainer({ ...toRaw(parsedProps.value), ...config, onRenderComplete: handleRenderComplete })
 })
 
 watch(data, () => {

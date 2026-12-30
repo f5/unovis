@@ -18,11 +18,12 @@ interface Component {
 }
 
 interface Container {
-  config: { xAxis?: Component; yAxis?: Component };
+  config: { xAxis?: Component; yAxis?: Component; tooltip?: unknown };
 }
 
 interface Fixture {
   components: () => Record<string, Component>;
+  getState: () => { numRenders: number; events: string[]; margin: unknown };
   update: (action: string) => void;
   destroy: () => void;
   containers: Container[];
@@ -47,6 +48,7 @@ async function bundle (runtime: string, fixture: string): Promise<string> {
     const app = ${runtime === 'svelte' ? 'mount(App, { target: document.body })' : 'new App({ target: document.body })'}
     globalThis.fixture = {
       components: () => app.components(),
+      getState: () => app.getState(),
       update: action => app.update(action),
       destroy: () => ${runtime === 'svelte' ? 'unmount(app)' : 'app.$destroy()'},
       containers,
@@ -95,6 +97,24 @@ async function bundle (runtime: string, fixture: string): Promise<string> {
   return chunk.code
 }
 
+function createWindow (): { window: JSDOM['window']; errors: Error[] } {
+  const errors: Error[] = []
+  const virtualConsole = new VirtualConsole()
+  virtualConsole.on('jsdomError', error => errors.push(error))
+  const dom = new JSDOM('<!doctype html><html><body></body></html>', { runScripts: 'outside-only', pretendToBeVisual: true, url: 'http://localhost', virtualConsole })
+  const { window } = dom
+  Object.defineProperties(window.HTMLElement.prototype, {
+    clientWidth: { get: () => width },
+    clientHeight: { get: () => height },
+  })
+  Object.defineProperty(window.HTMLCanvasElement.prototype, 'getContext', { value: () => null })
+  Object.defineProperties(window.SVGElement.prototype, {
+    getBBox: { value: () => ({ x: 0, y: 0, width: 20, height: 10 }) },
+    getComputedTextLength: { value: () => 20 },
+  })
+  return { window, errors }
+}
+
 async function settle (window: JSDOM['window']): Promise<void> {
   await new Promise<void>(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve())))
 }
@@ -137,20 +157,7 @@ for (const { runtime, fixture } of cases) {
     const diagnostics = ts.getPreEmitDiagnostics(program)
     assert.equal(diagnostics.map(d => ts.flattenDiagnosticMessageText(d.messageText, '\n')).join('\n'), '')
     const code = await bundle(runtime, fixture)
-    const errors: Error[] = []
-    const virtualConsole = new VirtualConsole()
-    virtualConsole.on('jsdomError', error => errors.push(error))
-    const dom = new JSDOM('<!doctype html><html><body></body></html>', { runScripts: 'outside-only', pretendToBeVisual: true, url: 'http://localhost', virtualConsole })
-    const { window } = dom
-    Object.defineProperties(window.HTMLElement.prototype, {
-      clientWidth: { get: () => width },
-      clientHeight: { get: () => height },
-    })
-    Object.defineProperty(window.HTMLCanvasElement.prototype, 'getContext', { value: () => null })
-    Object.defineProperties(window.SVGElement.prototype, {
-      getBBox: { value: () => ({ x: 0, y: 0, width: 20, height: 10 }) },
-      getComputedTextLength: { value: () => 20 },
-    })
+    const { window, errors } = createWindow()
     try {
       window.eval(code)
       await settle(window)
@@ -240,6 +247,77 @@ for (const { runtime, fixture } of cases) {
       await settle(window)
       assert.equal(window.document.querySelectorAll('vis-xy-container, vis-single-container').length, 0)
       assert.deepEqual(errors, [])
+    } finally {
+      window.close()
+    }
+  })
+}
+
+const renderEventCases = [...new Set(cases.map(c => c.runtime))].flatMap(runtime => [
+  { runtime, container: 'SingleContainer', fixture: 'RenderEvents.svelte' },
+  { runtime, container: 'XYContainer', fixture: 'RenderEventsXY.svelte' },
+])
+
+for (const { runtime, container, fixture } of renderEventCases) {
+  test(`${runtime}: ${container} with \`onRenderComplete\` re-renders only when its props change`, async () => {
+    const code = await bundle(runtime, fixture)
+    const { window, errors } = createWindow()
+    try {
+      window.eval(code)
+      for (let i = 0; i < 5; i++) await settle(window)
+      const app = (window as unknown as { fixture: Fixture }).fixture
+      const { numRenders, events } = app.getState()
+      assert(numRenders > 0)
+      assert.equal(events.filter(e => e === 'load').length, 1)
+      assert.equal(events.filter(e => e === 'render').length, numRenders)
+      assert.equal(events.filter(e => e === 'redraw').length, numRenders - 1)
+
+      for (let i = 0; i < 5; i++) await settle(window)
+      assert.equal(app.getState().numRenders, numRenders)
+
+      app.update('height')
+      for (let i = 0; i < 5; i++) await settle(window)
+      assert.equal(app.getState().numRenders, numRenders + 1)
+
+      app.update('mutate-margin')
+      for (let i = 0; i < 5; i++) await settle(window)
+      assert.equal(app.getState().numRenders, numRenders + 2)
+      assert.deepEqual({ ...app.getState().margin as object }, { top: 10, bottom: 0, left: 5, right: 0 })
+
+      app.update('remove-margin-side')
+      for (let i = 0; i < 5; i++) await settle(window)
+      assert.equal(app.getState().numRenders, numRenders + 3)
+      assert.deepEqual({ ...app.getState().margin as object }, { top: 10, bottom: 0, left: 0, right: 0 })
+
+      if (container === 'XYContainer') {
+        app.update('mutate-domain')
+        for (let i = 0; i < 5; i++) await settle(window)
+        assert.equal(app.getState().numRenders, numRenders + 4)
+      }
+      assert.deepEqual(errors, [])
+    } finally {
+      window.close()
+    }
+  })
+}
+
+for (const runtime of new Set(cases.map(c => c.runtime))) {
+  test(`${runtime}: XYContainer creates the default tooltip when the crosshair gets a template later`, async () => {
+    const code = await bundle(runtime, 'CrosshairTemplate.svelte')
+    const { window } = createWindow()
+    try {
+      window.eval(code)
+      for (let i = 0; i < 5; i++) await settle(window)
+      const app = (window as unknown as { fixture: Fixture }).fixture
+      assert.equal(app.containers[0].config.tooltip, undefined)
+
+      app.update('template')
+      for (let i = 0; i < 5; i++) await settle(window)
+      assert(app.containers[0].config.tooltip)
+
+      const { numRenders } = app.getState()
+      for (let i = 0; i < 5; i++) await settle(window)
+      assert.equal(app.getState().numRenders, numRenders)
     } finally {
       window.close()
     }
