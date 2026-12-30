@@ -212,10 +212,11 @@ export class StackedBar<Datum> extends XYComponentCore<Datum, StackedBarConfigIn
       gradientOptions
     )
 
+    const barWidth = this._getBarWidth()
     const enteringGroupNodes = new Set(barGroupsEnter.nodes())
     const barsEnter = bars.enter().append('path')
       .attr('class', s.bar)
-      .attr('d', (d, i, els) => this._getBarPath(d, true, enteringGroupNodes.has(els[i].parentNode as SVGGElement)))
+      .attr('d', (d, i, els) => this._getBarPath(d, barWidth, true, enteringGroupNodes.has(els[i].parentNode as SVGGElement)))
       .attr(UNOVIS_PATTERN_INDEX_ATTR, d => d.stackIndex)
       .style('fill', d => this._getBarStyle(d)?.fill ?? getBarFill(d))
       .style('mask', d => this._getBarStyle(d)?.mask ?? getFillPatternValue(getPattern(d.datum, config.pattern, d.stackIndex)))
@@ -232,7 +233,7 @@ export class StackedBar<Datum> extends XYComponentCore<Datum, StackedBarConfigIn
     applyInlineStyles(barsMerged, d => this._getBarStyle(d), MANAGED_BAR_STYLES)
 
     smartTransition(barsMerged, duration)
-      .attr('d', d => this._getBarPath(d))
+      .attr('d', d => this._getBarPath(d, barWidth))
       // A re-entering bar can be mid exit fade; bring it back instead of leaving it semi-transparent
       .style('opacity', d => this._getBarStyle(d)?.opacity ?? 1)
       .style('fill', d => this._getBarStyle(d)?.fill ?? getBarFill(d))
@@ -299,10 +300,9 @@ export class StackedBar<Datum> extends XYComponentCore<Datum, StackedBarConfigIn
     return getValue<Datum, StyleDeclaration>(d.datum, this.config.barStyle, d.stackIndex)
   }
 
-  _getBarPath (d: StackedBarDataRecord<Datum>, isEntering = false, isNewGroup = true): string {
+  _getBarPath (d: StackedBarDataRecord<Datum>, barWidth: number, isEntering = false, isNewGroup = true): string {
     const { config } = this
     const yAccessors = this.getAccessors()
-    const barWidth = this._getBarWidth()
 
     // Compare the two stack bounds rather than testing against zero: with a non-zero `baseline`
     // a descending bar can still sit entirely above zero (and an ascending one entirely below it)
