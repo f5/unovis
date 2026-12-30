@@ -18,7 +18,7 @@ interface Component {
 }
 
 interface Container {
-  config: { xAxis?: Component; yAxis?: Component };
+  config: { xAxis?: Component; yAxis?: Component; tooltip?: unknown };
 }
 
 interface Fixture {
@@ -253,9 +253,14 @@ for (const { runtime, fixture } of cases) {
   })
 }
 
-for (const runtime of new Set(cases.map(c => c.runtime))) {
-  test(`${runtime}: SingleContainer with \`onRenderComplete\` re-renders only when its props change`, async () => {
-    const code = await bundle(runtime, 'RenderEvents.svelte')
+const renderEventCases = [...new Set(cases.map(c => c.runtime))].flatMap(runtime => [
+  { runtime, container: 'SingleContainer', fixture: 'RenderEvents.svelte' },
+  { runtime, container: 'XYContainer', fixture: 'RenderEventsXY.svelte' },
+])
+
+for (const { runtime, container, fixture } of renderEventCases) {
+  test(`${runtime}: ${container} with \`onRenderComplete\` re-renders only when its props change`, async () => {
+    const code = await bundle(runtime, fixture)
     const { window, errors } = createWindow()
     try {
       window.eval(code)
@@ -283,7 +288,36 @@ for (const runtime of new Set(cases.map(c => c.runtime))) {
       for (let i = 0; i < 5; i++) await settle(window)
       assert.equal(app.getState().numRenders, numRenders + 3)
       assert.deepEqual({ ...app.getState().margin as object }, { top: 10, bottom: 0, left: 0, right: 0 })
+
+      if (container === 'XYContainer') {
+        app.update('mutate-domain')
+        for (let i = 0; i < 5; i++) await settle(window)
+        assert.equal(app.getState().numRenders, numRenders + 4)
+      }
       assert.deepEqual(errors, [])
+    } finally {
+      window.close()
+    }
+  })
+}
+
+for (const runtime of new Set(cases.map(c => c.runtime))) {
+  test(`${runtime}: XYContainer creates the default tooltip when the crosshair gets a template later`, async () => {
+    const code = await bundle(runtime, 'CrosshairTemplate.svelte')
+    const { window } = createWindow()
+    try {
+      window.eval(code)
+      for (let i = 0; i < 5; i++) await settle(window)
+      const app = (window as unknown as { fixture: Fixture }).fixture
+      assert.equal(app.containers[0].config.tooltip, undefined)
+
+      app.update('template')
+      for (let i = 0; i < 5; i++) await settle(window)
+      assert(app.containers[0].config.tooltip)
+
+      const { numRenders } = app.getState()
+      for (let i = 0; i < 5; i++) await settle(window)
+      assert.equal(app.getState().numRenders, numRenders)
     } finally {
       window.close()
     }

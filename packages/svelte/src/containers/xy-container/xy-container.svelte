@@ -6,6 +6,8 @@
   import type { Crosshair } from '@unovis/ts/components/crosshair'
   import type { Axis } from '@unovis/ts/components/axis'
   import type { Annotations } from '@unovis/ts/components/annotations'
+  import { cloneDeep, omit } from '@unovis/ts/utils/data'
+  import { arePropsEqual } from '../../utils/props'
   import { createEventDispatcher, onMount, setContext } from 'svelte'
 
   type Datum = $$Generic
@@ -66,12 +68,7 @@
   $: if (data !== undefined) chart?.setData(data)
 
   let animationFrame = 0
-  const updateContainer = (): void => {
-    // due to the order of events when a component is removed update container can be called
-    // while a component is being destroyed. This can lead to an error because we trigger an update
-    // with a destroyed component.
-    config.components = config.components?.filter((e) => !e.isDestroyed())
-
+  const scheduleUpdate = (): void => {
     // we can't use animation frames in a non-browser environment
     if (typeof requestAnimationFrame === 'undefined') {
       chart?.updateContainer({
@@ -100,12 +97,26 @@
     })
   }
 
+  const updateContainer = (): void => {
+    // due to the order of events when a component is removed update container can be called
+    // while a component is being destroyed. This can lead to an error because we trigger an update
+    // with a destroyed component.
+    config.components = config.components?.filter((e) => !e.isDestroyed())
+    scheduleUpdate()
+  }
+
   $: {
-    // Referencing `config` and `$$restProps` makes this reactive statement re-run when they change
+    // Referencing `config` makes this reactive statement re-run when it changes
     // eslint-disable-next-line no-unused-expressions
     config
-    // eslint-disable-next-line no-unused-expressions
-    $$restProps
+    updateContainer()
+  }
+
+  // `onRenderComplete` is skipped because the chart gets `handleRenderComplete`, which always calls the latest callback
+  let prevProps: Record<string, unknown>
+  $: props = omit($$restProps, ['onRenderComplete'])
+  $: if (!arePropsEqual(prevProps, props)) {
+    prevProps = cloneDeep(props)
     updateContainer()
   }
 
@@ -141,8 +152,10 @@
   }))
   setContext('crosshair', () => ({
     update: (c: Crosshair<Datum>) => {
-      if (config.crosshair === c) return
-      config.crosshair = c
+      // The container creates the default tooltip based on the crosshair's config, so it has to update when the config changes.
+      // Calling `updateContainer` here would cause an infinite loop in Svelte 5 because it changes `config`
+      if (config.crosshair === c) scheduleUpdate()
+      else config.crosshair = c
     },
     destroy: () => { config.crosshair = undefined },
   }))
