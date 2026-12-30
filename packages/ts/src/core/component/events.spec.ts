@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { select } from 'd3-selection'
 
 // Core
@@ -15,48 +15,47 @@ class Dots extends ComponentCore<number[]> {
   }
 }
 
-function setUp (onClick: () => void): Dots {
+function setUp (): { dots: Dots; onClick: ReturnType<typeof vi.fn> } {
+  const onClick = vi.fn()
   const dots = new Dots()
   dots.setConfig({ duration: 0, events: { dot: { click: onClick } } } as ComponentConfigInterface)
-  return dots
+  return { dots, onClick }
 }
 
-const clickLastDot = (dots: Dots): void => {
-  const nodes = dots.element.querySelectorAll('.dot')
-  nodes[nodes.length - 1].dispatchEvent(new MouseEvent('click'))
+function renderData (dots: Dots, data: number[]): void {
+  dots.setData(data)
+  dots.render()
+}
+
+function clickLastDot (dots: Dots): void {
+  dots.element.querySelector('.dot:last-child').dispatchEvent(new MouseEvent('click'))
 }
 
 describe('Component events', () => {
-  afterEach(() => { vi.restoreAllMocks() })
+  it('call the handler right after the first render', () => {
+    const { dots, onClick } = setUp()
+    renderData(dots, [1])
 
-  it('reach the handler right after the first render', () => {
-    const onClick = vi.fn()
-    const dots = setUp(onClick)
-    dots.setData([1])
-    dots.render()
     clickLastDot(dots)
 
     expect(onClick).toHaveBeenCalledTimes(1)
   })
 
-  it('reach the handler right after the data arrives, when the first render was empty', () => {
-    const onClick = vi.fn()
-    const dots = setUp(onClick)
-    dots.render()
-    dots.setData([1])
-    dots.render()
+  it('call the handler when the data arrives right after an empty render', () => {
+    const { dots, onClick } = setUp()
+    renderData(dots, [])
+    renderData(dots, [1])
+
     clickLastDot(dots)
 
     expect(onClick).toHaveBeenCalledTimes(1)
   })
 
-  it('reach the handler of elements added by a quick re-render', () => {
-    const onClick = vi.fn()
-    const dots = setUp(onClick)
-    dots.setData([1])
-    dots.render()
-    dots.setData([1, 2])
-    dots.render()
+  it('call the handler for an element added by a quick re-render', () => {
+    const { dots, onClick } = setUp()
+    renderData(dots, [1])
+    renderData(dots, [1, 2])
+
     clickLastDot(dots)
 
     expect(onClick).toHaveBeenCalledTimes(1)
