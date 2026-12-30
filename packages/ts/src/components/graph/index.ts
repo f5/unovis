@@ -324,6 +324,7 @@ export class Graph<
       // We need to set up events and attributes again because the rendering might have been delayed by the layout
       // calculation and they were not set up properly (see the render function of `ComponentCore`)
       this._setUpComponentEventsThrottled()
+      this._setUpNewElementsEvents()
       this._setCustomAttributesThrottled()
 
       // On render complete callback

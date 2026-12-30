@@ -125,6 +125,7 @@ export class ComponentCore<
       })
     }
     this._setUpComponentEventsThrottled()
+    this._setUpNewElementsEvents()
     this._setCustomAttributesThrottled()
   }
 
@@ -157,6 +158,13 @@ export class ComponentCore<
     this._bindEvents(() => this.config.events, '.user')
   }
 
+  /** Binds the events of the elements that don't have them yet, without waiting for the throttled
+   * re-bind. Skipping the already bound elements keeps frequent re-renders of large charts cheap. */
+  protected _setUpNewElementsEvents (): void {
+    this._bindEvents(() => this.events, '', true)
+    this._bindEvents(() => this.config.events, '.user', true)
+  }
+
   // Sometimes we don't want to pass the original data and/or index to the event handler.
   // This method can be overridden by components to implement a custom mapping.
   // See Stacked Bar and Scatter for examples.
@@ -169,7 +177,7 @@ export class ComponentCore<
    * being captured here: `setConfig` replaces `this.config` with a newly merged object, so a
    * captured map would keep invoking the callbacks of an outdated configuration until the next
    * re-bind — which `render()` throttles by 500ms. */
-  private _bindEvents (getEvents: () => ComponentConfigInterface['events'], suffix = ''): void {
+  private _bindEvents (getEvents: () => ComponentConfigInterface['events'], suffix = '', newElementsOnly = false): void {
     const events = getEvents() ?? {}
     Object.keys(events).forEach(className => {
       Object.keys(events[className]).forEach(eventType => {
@@ -179,7 +187,10 @@ export class ComponentCore<
         // Snapshot the matched elements once at bind time (events are re-bound after every render)
         // instead of re-querying the DOM on every dispatched event
         const els = selection.nodes()
-        selection.on(eventType + suffix, (event: MouseEvent & WheelEvent & PointerEvent & TouchEvent, d) => {
+        const target = newElementsOnly
+          ? selection.filter((_, i, nodes) => !select(nodes[i]).on(eventType + suffix))
+          : selection
+        target.on(eventType + suffix, (event: MouseEvent & WheelEvent & PointerEvent & TouchEvent, d) => {
           const eventFunction = getEvents()?.[className]?.[eventType as VisEventType]
           if (!eventFunction) return
 
